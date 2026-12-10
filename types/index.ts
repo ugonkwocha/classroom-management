@@ -1,6 +1,13 @@
 export type ProgramLevel = string;
 export type ProgramType = 'WEEKEND_CLUB' | 'HOLIDAY_CAMP';
-export type Season = 'JANUARY' | 'EASTER' | 'MAY' | 'SUMMER' | 'OCTOBER';
+export type Season = string;
+
+export interface SeasonOption {
+  code: string;
+  label: string;
+  isActive: boolean;
+  sortOrder: number;
+}
 export type TeacherStatus = 'ACTIVE' | 'INACTIVE' | 'ON_LEAVE';
 export type UserRole = 'SUPERADMIN' | 'ADMIN' | 'STAFF' | 'PARENT' | 'TUTOR' | 'STUDENT';
 export type RoleSlug = 'superadmin' | 'admin' | 'staff' | 'parent' | 'tutor' | 'student';

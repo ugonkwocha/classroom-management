@@ -2,6 +2,7 @@
 
 import { useState, useMemo } from 'react';
 import { Program, Class } from '@/types';
+import { useSeasons } from '@/lib/hooks/useSeasons';
 import { Badge } from '@/components/ui';
 import { useClasses, useStudents, useTeachers, useProgramLevelSettings } from '@/lib/hooks';
 import { getProgramLevelLabel } from '@/lib/program-levels';
@@ -13,6 +14,7 @@ interface ProgramDetailsViewProps {
 }
 
 export function ProgramDetailsView({ program, onClose }: ProgramDetailsViewProps) {
+  const { seasons } = useSeasons();
   const { classes } = useClasses();
   const { students } = useStudents();
   const { teachers } = useTeachers();
@@ -65,7 +67,7 @@ export function ProgramDetailsView({ program, onClose }: ProgramDetailsViewProps
         <div>
           <h2 className="text-2xl font-bold text-slate-950">{program.name} - {program.year}</h2>
           <div className="mt-3 flex flex-wrap gap-2">
-            <Badge variant="primary">{program.season}</Badge>
+            <Badge variant="primary">{seasons.find((season) => season.code === program.season)?.label || program.season}</Badge>
             <Badge variant="info">{program.type === 'WEEKEND_CLUB' ? 'Weekend Club' : 'Holiday Camp'}</Badge>
             <Badge variant="success">{program.batches} Batch{program.batches > 1 ? 'es' : ''}</Badge>
           </div>

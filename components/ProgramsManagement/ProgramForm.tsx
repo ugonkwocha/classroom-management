@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Program, ProgramType, Season } from '@/types';
 import { Input, Select, Button } from '@/components/ui';
+import { useSeasons } from '@/lib/hooks/useSeasons';
 
 interface ProgramFormProps {
   onSubmit: (program: Omit<Program, 'id' | 'createdAt'>) => Promise<void>;
@@ -16,14 +17,6 @@ const programTypeOptions = [
   { value: 'HOLIDAY_CAMP', label: 'Holiday Camp' },
 ];
 
-const seasonOptions = [
-  { value: 'JANUARY', label: 'January (2nd Term)' },
-  { value: 'EASTER', label: 'Easter Holiday' },
-  { value: 'MAY', label: 'May (3rd Term)' },
-  { value: 'SUMMER', label: 'Summer Holiday' },
-  { value: 'OCTOBER', label: 'October (1st Term)' },
-];
-
 const toDateInputValue = (value?: string | Date | null) => {
   if (!value) return '';
   const date = new Date(value);
@@ -32,6 +25,9 @@ const toDateInputValue = (value?: string | Date | null) => {
 };
 
 export function ProgramForm({ onSubmit, onCancel, initialData, isLoading = false }: ProgramFormProps) {
+  const { seasons, error: seasonsError, isLoading: loadingSeasons, mutate: reloadSeasons } = useSeasons();
+  const seasonOptions = seasons.filter((season) => season.isActive || season.code === initialData?.season)
+    .map((season) => ({ value: season.code, label: `${season.label}${season.isActive ? '' : ' (inactive)'}` }));
   const [formData, setFormData] = useState({
     name: initialData?.name || '',
     type: (initialData?.type || '') as ProgramType,
@@ -170,10 +166,14 @@ export function ProgramForm({ onSubmit, onCancel, initialData, isLoading = false
       <Select
         label="Season"
         options={seasonOptions}
+        disabled={loadingSeasons || Boolean(seasonsError)}
         value={formData.season}
         onChange={(e) => setFormData({ ...formData, season: e.target.value as Season })}
         error={errors.season}
       />
+
+      {loadingSeasons && <p role="status" className="text-sm text-slate-500">Loading seasons...</p>}
+      {seasonsError && <p role="alert" className="text-sm text-rose-600">Could not load seasons. <button type="button" onClick={() => reloadSeasons()} className="underline">Retry</button></p>}
 
       <Input
         label="Year"
@@ -327,7 +327,7 @@ export function ProgramForm({ onSubmit, onCancel, initialData, isLoading = false
       </div>
 
       <div className="flex gap-3">
-        <Button type="submit" variant="primary" className="flex-1" disabled={isLoading}>
+        <Button type="submit" variant="primary" className="flex-1" disabled={isLoading || loadingSeasons || Boolean(seasonsError)}>
           {initialData ? 'Update Program' : 'Create Program'}
         </Button>
         {onCancel && (

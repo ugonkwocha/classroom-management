@@ -10,6 +10,15 @@ async function hashPassword(password: string): Promise<string> {
 async function main() {
   console.log('Seeding database with test data...');
 
+  await prisma.seasonOption.createMany({
+    data: [
+      ['JANUARY', 'January (2nd Term)'], ['EASTER', 'Easter Holiday'],
+      ['MAY', 'May (3rd Term)'], ['SUMMER', 'Summer Holiday'],
+      ['OCTOBER', 'October (1st Term)'], ['CHRISTMAS', 'Christmas Holiday'],
+    ].map(([code, label], index) => ({ code, label, labelNormalized: label.toLowerCase(), sortOrder: (index + 1) * 10 })),
+    skipDuplicates: true,
+  });
+
   await prisma.role.createMany({
     data: [
       { slug: 'superadmin', label: 'Super Admin' },

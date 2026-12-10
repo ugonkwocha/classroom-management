@@ -1,6 +1,7 @@
 'use client';
 
 import { Program } from '@/types';
+import { useSeasons } from '@/lib/hooks/useSeasons';
 import { Badge } from '@/components/ui';
 import { FiCalendar, FiEdit3, FiEye, FiTrash2 } from 'react-icons/fi';
 
@@ -21,6 +22,7 @@ const formatDate = (value: string) => new Intl.DateTimeFormat('en-CA', {
 }).format(new Date(value));
 
 export function ProgramList({ programs, onEdit, onDelete, onView, canEdit = true, canDelete = true }: ProgramListProps) {
+  const { seasons } = useSeasons();
   if (programs.length === 0) {
     return (
       <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-6 py-14 text-center">
@@ -56,7 +58,7 @@ export function ProgramList({ programs, onEdit, onDelete, onView, canEdit = true
                   </span>
                   <span>
                     <span className="block font-bold text-slate-950">{program.name}</span>
-                    <span className="mt-1 block text-xs text-slate-500">{program.season} {program.year}</span>
+                    <span className="mt-1 block text-xs text-slate-500">{seasons.find((season) => season.code === program.season)?.label || program.season} {program.year}</span>
                   </span>
                 </button>
               </td>

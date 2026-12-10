@@ -223,7 +223,8 @@ model Program {
   id        String      @id @default(cuid())
   name      String
   type      ProgramType
-  season    Season
+  season    String
+  seasonOption SeasonOption @relation(fields: [season], references: [code], onDelete: Restrict, onUpdate: Restrict)
   year      Int
   batches   Int
   slots     String[] // Time slots for this program
@@ -267,12 +268,13 @@ enum ProgramType {
   HOLIDAY_CAMP
 }
 
-enum Season {
-  JANUARY
-  EASTER
-  MAY
-  SUMMER
-  OCTOBER
+model SeasonOption {
+  code String @id
+  label String
+  labelNormalized String @unique
+  isActive Boolean @default(true)
+  sortOrder Int @default(0)
+  programs Program[]
 }
 
 // ==================== Families ====================

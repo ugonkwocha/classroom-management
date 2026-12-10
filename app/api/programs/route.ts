@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import { validateProgramSeason, SeasonValidationError } from '@/lib/seasons';
 import { getActiveSessionUser } from '@/lib/auth';
 import { checkPermission, PERMISSIONS } from '@/lib/permissions';
 import {
@@ -75,6 +76,9 @@ export async function POST(request: NextRequest) {
 
   try {
     const data = await request.json();
+    const option = typeof data.season === 'string'
+      ? await prisma.seasonOption.findUnique({ where: { code: data.season } }) : null;
+    validateProgramSeason(data.season, option);
     const batches = Number(data.batches);
     const batchSchedules = parseProgramBatchSchedules(data.batchSchedules, batches);
 
@@ -105,7 +109,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(program, { status: 201 });
   } catch (error) {
     console.error('Error creating program:', error);
-    const isValidationError = error instanceof ProgramBatchScheduleValidationError;
+    const isValidationError = error instanceof ProgramBatchScheduleValidationError || error instanceof SeasonValidationError;
     return NextResponse.json(
       { error: isValidationError ? error.message : 'Failed to create program' },
       { status: isValidationError ? 400 : 500 }

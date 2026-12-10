@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import { validateProgramSeason, SeasonValidationError } from '@/lib/seasons';
 import { getActiveSessionUser } from '@/lib/auth';
 import { checkPermission, PERMISSIONS } from '@/lib/permissions';
 import {
@@ -106,6 +107,11 @@ export async function PUT(
       : [];
 
     const program = await prisma.$transaction(async (tx) => {
+      const current = await tx.program.findUniqueOrThrow({ where: { id } });
+      const season = data.season === undefined ? current.season : data.season;
+      const option = typeof season === 'string'
+        ? await tx.seasonOption.findUnique({ where: { code: season } }) : null;
+      validateProgramSeason(season, option, current.season);
       await tx.program.update({
         where: { id },
         data: {
@@ -143,7 +149,7 @@ export async function PUT(
     return NextResponse.json(program);
   } catch (error) {
     console.error('Error updating program:', error);
-    const isValidationError = error instanceof ProgramBatchScheduleValidationError;
+    const isValidationError = error instanceof ProgramBatchScheduleValidationError || error instanceof SeasonValidationError;
     return NextResponse.json(
       { error: isValidationError ? error.message : 'Failed to update program' },
       { status: isValidationError ? 400 : 500 }

@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { usePrograms } from '@/lib/hooks';
+import { useSeasons } from '@/lib/hooks/useSeasons';
 import { useAuth } from '@/lib/hooks/useAuth';
 import { Program } from '@/types';
 import { Modal } from '@/components/ui';
@@ -9,11 +10,14 @@ import { PERMISSIONS } from '@/lib/permissions';
 import { ProgramForm } from './ProgramForm';
 import { ProgramList } from './ProgramList';
 import { ProgramDetailsView } from './ProgramDetailsView';
+import { SeasonManager } from './SeasonManager';
 import { FiCalendar, FiClock, FiLayers, FiPlus, FiSearch, FiSun } from 'react-icons/fi';
 
 export function ProgramsManagement() {
   const { programs, isLoaded, addProgram, updateProgram, deleteProgram } = usePrograms();
-  const { hasPermission } = useAuth();
+  const { seasons } = useSeasons();
+  const { hasPermission, user } = useAuth();
+  const [managingSeasons, setManagingSeasons] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingProgram, setEditingProgram] = useState<Program | undefined>();
   const [viewingProgram, setViewingProgram] = useState<Program | undefined>();
@@ -26,7 +30,8 @@ export function ProgramsManagement() {
 
   const filteredPrograms = programs.filter((program) =>
     program.name.toLowerCase().includes(filter.toLowerCase()) ||
-    program.season.toLowerCase().includes(filter.toLowerCase())
+    program.season.toLowerCase().includes(filter.toLowerCase()) ||
+    (seasons.find((season) => season.code === program.season)?.label || '').toLowerCase().includes(filter.toLowerCase())
   );
 
   const handleSubmit = async (programData: Omit<Program, 'id' | 'createdAt'>) => {
@@ -153,6 +158,7 @@ export function ProgramsManagement() {
                 Add Program
               </button>
             )}
+            {user?.role === 'SUPERADMIN' && <button type="button" onClick={() => setManagingSeasons(true)} className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 px-4 py-3 text-sm font-bold text-slate-700"><FiSun />Manage seasons</button>}
           </div>
         </div>
 
@@ -174,6 +180,10 @@ export function ProgramsManagement() {
 
       <Modal isOpen={isModalOpen} onClose={handleCloseModal} title={editingProgram ? 'Edit Program' : 'Add New Program'}>
         <ProgramForm onSubmit={handleSubmit} onCancel={handleCloseModal} initialData={editingProgram} isLoading={isSaving} />
+      </Modal>
+
+      <Modal isOpen={managingSeasons} onClose={() => setManagingSeasons(false)} title="Manage seasons">
+        {managingSeasons && <SeasonManager />}
       </Modal>
 
       <Modal isOpen={!!viewingProgram} onClose={handleCloseDetailsView} title="" size="lg">
