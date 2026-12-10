@@ -255,6 +255,7 @@ export default function TutorDashboardPage() {
           </div>
           <div className="flex items-center gap-2">
             {isInternal && <Link href="/?tab=dashboard" className="hidden rounded-xl border border-white/15 px-4 py-2 text-sm font-bold hover:bg-white/10 sm:inline-flex">Admin workspace</Link>}
+            <a href="/account/security" className="text-sm font-bold">Account security</a>
             <button type="button" onClick={handleLogout} className="inline-flex items-center gap-2 rounded-xl border border-white/15 px-4 py-2 text-sm font-bold hover:bg-white/10"><FiLogOut /> Sign out</button>
           </div>
         </div>

@@ -1,12 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { PrismaClient } from '@prisma/client';
-import { AUTH_COOKIE_NAME, JWT_MAX_AGE_SECONDS, verifyPassword, generateToken } from '@/lib/auth';
+import { AUTH_COOKIE_NAME, verifyPassword } from '@/lib/auth';
 import { rateLimit } from '@/lib/rate-limit';
-import { getUserRoleSlugs } from '@/lib/access-control';
+import { authCookieOptions, loginResponse, MFA_CHALLENGE_COOKIE } from '@/lib/auth-response';
+import { createMfaChallenge } from '@/lib/mfa';
 
 const prisma = new PrismaClient();
 
 export async function POST(request: NextRequest) {
+  if (!request.headers.get('content-type')?.toLowerCase().startsWith('application/json')) return NextResponse.json({ error: 'JSON required' }, { status: 415 });
   try {
     const limitedResponse = rateLimit(request, {
       keyPrefix: 'auth:login',
@@ -53,37 +55,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const token = generateToken({
-      id: user.id,
-      email: user.email,
-      role: user.role as any,
-      tokenVersion: user.tokenVersion,
-    });
-    const roleSlugs = await getUserRoleSlugs(user.id);
-
-    const response = NextResponse.json({
-      token,
-      user: {
-        id: user.id,
-        email: user.email,
-        firstName: user.firstName,
-        lastName: user.lastName,
-        role: user.role,
-        roleSlugs,
-      },
-    });
-
-    response.cookies.set({
-      name: AUTH_COOKIE_NAME,
-      value: token,
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
-      path: '/',
-      maxAge: JWT_MAX_AGE_SECONDS,
-    });
-
-    return response;
+    if (user.mfaEnabledAt) {
+      const challenge = await createMfaChallenge(user);
+      const response = NextResponse.json({ mfaRequired: true }, { headers: { 'Cache-Control': 'no-store' } });
+      response.cookies.set({ name: MFA_CHALLENGE_COOKIE, value: challenge, ...authCookieOptions, maxAge: 300 });
+      response.cookies.set({ name: AUTH_COOKIE_NAME, value: '', ...authCookieOptions, maxAge: 0 });
+      return response;
+    }
+    return loginResponse(user);
   } catch (error) {
     console.error('Login error:', error);
     return NextResponse.json(

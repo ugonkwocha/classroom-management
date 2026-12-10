@@ -20,6 +20,16 @@ model User {
   role                         UserRole                      @default(STAFF)
   isActive                     Boolean                       @default(true)
   tokenVersion                 Int                           @default(0)
+  mfaSecret                    String?
+  mfaPendingSecret             String?
+  mfaPendingExpiresAt          DateTime?
+  mfaEnabledAt                 DateTime?
+  mfaLastStep                  Int?
+  mfaRecoveryHashes            String[]                      @default([])
+  mfaAttempts                  Int                           @default(0)
+  mfaAttemptWindow             DateTime?
+  mfaChallenges                MfaChallenge[]
+  mfaAuditEvents               MfaAuditEvent[]
   createdAt                    DateTime                      @default(now())
   updatedAt                    DateTime                      @updatedAt
   sentInvitations              UserInvitation[]              @relation("UserInvitations")
@@ -41,6 +51,27 @@ model User {
   teacherProfile               Teacher?
 
   @@index([email])
+}
+
+model MfaChallenge {
+  tokenHash    String   @id
+  userId       String
+  tokenVersion Int
+  expiresAt    DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@index([userId])
+}
+
+model MfaAuditEvent {
+  id        String   @id @default(cuid())
+  userId    String
+  event     String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
 }
 
 enum UserRole {

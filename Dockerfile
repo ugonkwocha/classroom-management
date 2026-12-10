@@ -47,6 +47,7 @@ COPY --from=builder /app/prisma ./prisma
 COPY scripts/init-db.js ./scripts/init-db.js
 COPY scripts/seed-admin.js ./scripts/seed-admin.js
 COPY scripts/backfill-families.js ./scripts/backfill-families.js
+COPY scripts/reset-mfa.js ./scripts/reset-mfa.js
 COPY scripts/docker-entrypoint.sh ./scripts/docker-entrypoint.sh
 
 RUN chmod +x ./scripts/docker-entrypoint.sh && chown -R node:node /app

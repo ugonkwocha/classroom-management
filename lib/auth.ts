@@ -4,6 +4,7 @@ import { User, UserRole } from '@/types';
 import prisma from '@/lib/prisma';
 import { mergeRoleSlugs } from '@/lib/access-control';
 import type { RoleSlug } from '@/types';
+import { requiresMfaEnrollment } from '@/lib/mfa-crypto';
 
 const JWT_EXPIRY = '12h';
 export const AUTH_COOKIE_NAME = 'academy_session';
@@ -30,16 +31,18 @@ export async function verifyPassword(password: string, hash: string): Promise<bo
 }
 
 // JWT token generation and verification
-export function generateToken(user: Pick<User, 'id' | 'email' | 'role'> & { tokenVersion?: number }): string {
+export function generateToken(user: Pick<User, 'id' | 'email' | 'role'> & { tokenVersion?: number }, options: { mfaVerified?: boolean; mfaSetupOnly?: boolean } = {}): string {
   const payload = {
     userId: user.id,
     email: user.email,
     role: user.role,
     tokenVersion: user.tokenVersion || 0,
+    mfaVerified: options.mfaVerified === true,
+    mfaSetupOnly: options.mfaSetupOnly === true,
   };
 
   return jwt.sign(payload, getJwtSecret(), {
-    expiresIn: JWT_EXPIRY,
+    expiresIn: options.mfaSetupOnly ? '15m' : JWT_EXPIRY,
   });
 }
 
@@ -50,6 +53,8 @@ export interface TokenPayload {
   tokenVersion?: number;
   iat: number;
   exp: number;
+  mfaVerified?: boolean;
+  mfaSetupOnly?: boolean;
 }
 
 export interface ActiveSessionUser extends TokenPayload {
@@ -98,7 +103,7 @@ export function getSessionUser(request: Request): TokenPayload | null {
   return verifyToken(token);
 }
 
-export async function getActiveSessionUser(request: Request): Promise<ActiveSessionUser | null> {
+export async function getActiveSessionUser(request: Request, allowMfaSetup = false): Promise<ActiveSessionUser | null> {
   const sessionUser = getSessionUser(request);
 
   if (!sessionUser) {
@@ -113,6 +118,7 @@ export async function getActiveSessionUser(request: Request): Promise<ActiveSess
       role: true,
       isActive: true,
       tokenVersion: true,
+      mfaEnabledAt: true,
       assignedRoles: {
         select: {
           roleSlug: true,
@@ -134,10 +140,15 @@ export async function getActiveSessionUser(request: Request): Promise<ActiveSess
     return null;
   }
 
+  if (user.mfaEnabledAt && !sessionUser.mfaVerified) return null;
+  const mfaSetupOnly = sessionUser.mfaSetupOnly || requiresMfaEnrollment(roleSlugs, !!user.mfaEnabledAt);
+  if (mfaSetupOnly && !allowMfaSetup) return null;
+
   return {
     ...sessionUser,
     email: user.email,
     role: user.role as UserRole,
     roleSlugs,
+    mfaSetupOnly,
   };
 }

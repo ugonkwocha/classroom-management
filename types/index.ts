@@ -30,6 +30,8 @@ export type ConfirmedRegistrationImportStatus = 'PROCESSED' | 'NEEDS_REVIEW' | '
 export type CrmSyncStatus = 'PENDING' | 'SYNCED' | 'FAILED' | 'SKIPPED';
 
 export interface User {
+  mfaSetupRequired?: boolean;
+  mfaEnrollmentDeadline?: string | null;
   id: string;
   email: string;
   firstName: string;

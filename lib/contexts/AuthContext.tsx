@@ -1,6 +1,7 @@
 'use client';
 
 import React, { createContext, useCallback, useEffect, useRef, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import { User, UserRole } from '@/types';
 import { hasPermission, PERMISSIONS } from '@/lib/permissions';
 
@@ -14,7 +15,8 @@ export interface AuthContextType {
   user: User | null;
   isLoading: boolean;
   isAuthenticated: boolean;
-  login: (email: string, password: string) => Promise<{ token: string; user: User }>;
+  login: (email: string, password: string) => Promise<{ mfaRequired?: boolean; user?: User }>;
+  verifyMfa: (code: string) => Promise<User>;
   logout: () => void;
   hasPermission: (permission: string) => boolean;
   refreshUser: () => Promise<void>;
@@ -23,6 +25,7 @@ export interface AuthContextType {
 export const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [showIdleWarning, setShowIdleWarning] = useState(false);
@@ -92,14 +95,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         throw new Error(error.error || 'Login failed');
       }
 
-      const { token, user: userData } = await response.json();
+      const { mfaRequired, user: userData } = await response.json();
+      if (mfaRequired) { setUser(null); return { mfaRequired: true }; }
       localStorage.removeItem('authToken');
       markActivity(true);
       setUser(userData);
-      return { token, user: userData };
+      return { user: userData as User };
     },
     [markActivity]
   );
+
+  const verifyMfa = useCallback(async (code: string) => {
+    const response = await fetch('/api/auth/mfa/verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Verification failed');
+    markActivity(true);
+    setUser(result.user);
+    return result.user as User;
+  }, [markActivity]);
+
+  useEffect(() => {
+    if (user?.mfaSetupRequired && window.location.pathname !== '/account/security') window.location.replace('/account/security');
+  }, [user, pathname]);
 
   const logout = useCallback(() => {
     void fetch('/api/auth/logout', { method: 'POST' }).catch(() => undefined);
@@ -179,6 +196,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     isLoading,
     isAuthenticated: !!user,
     login,
+    verifyMfa,
     logout,
     hasPermission: checkPermission,
     refreshUser,
@@ -186,7 +204,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider value={value}>
-      {children}
+      {user?.mfaEnrollmentDeadline && !user.mfaSetupRequired && pathname !== '/account/security' && <div role="status" className="border-b border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">Authenticator setup is required by {new Date(user.mfaEnrollmentDeadline).toLocaleString()}. <a href="/account/security" className="font-semibold underline">Set up two-factor authentication</a></div>}
+      {user?.mfaSetupRequired && pathname !== '/account/security' ? <p className="p-8">Opening account security...</p> : children}
       {showIdleWarning && user && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 px-4">
           <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl shadow-slate-950/20">

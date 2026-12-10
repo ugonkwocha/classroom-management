@@ -15,7 +15,10 @@ export function LoginForm() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const { login } = useAuth();
+  const [mfaRequired, setMfaRequired] = useState(false);
+  const [recoveryMode, setRecoveryMode] = useState(false);
+  const [code, setCode] = useState('');
+  const { login, verifyMfa } = useAuth();
   const router = useRouter();
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -24,8 +27,15 @@ export function LoginForm() {
     setIsLoading(true);
 
     try {
-      const result = await login(email, password);
-      router.push(getAuthenticatedHome(result.user.roleSlugs));
+      if (mfaRequired) {
+        const user = await verifyMfa(code);
+        router.push(user.mfaSetupRequired ? '/account/security' : getAuthenticatedHome(user.roleSlugs));
+      } else {
+        const result = await login(email, password);
+        setPassword('');
+        if (result.mfaRequired) { setMfaRequired(true); return; }
+        router.push(result.user.mfaSetupRequired ? '/account/security' : getAuthenticatedHome(result.user.roleSlugs));
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed');
     } finally {
@@ -92,6 +102,12 @@ export function LoginForm() {
         </div>
 
         <form onSubmit={handleSubmit} className="mt-8 space-y-5">
+          {mfaRequired ? <div className="space-y-4">
+            <label htmlFor="mfa-code" className="block text-sm font-bold text-slate-700">{recoveryMode ? 'Recovery code' : 'Authenticator code'}</label>
+            <input id="mfa-code" autoFocus autoComplete="one-time-code" inputMode={recoveryMode ? 'text' : 'numeric'} maxLength={recoveryMode ? 30 : 6} value={code} onChange={e => setCode(e.target.value)} required className="h-12 w-full rounded-lg border border-slate-300 px-4" />
+            <button type="button" className="text-sm text-blue-700" onClick={() => { setRecoveryMode(!recoveryMode); setCode(''); setError(''); }}>{recoveryMode ? 'Use authenticator instead' : 'Use a recovery code'}</button>
+            <button type="button" className="block text-sm text-slate-600" onClick={() => { setMfaRequired(false); setCode(''); setError(''); }}>Back to sign in</button>
+          </div> : <>
           <div>
             <label htmlFor="email" className="mb-2 block text-sm font-bold text-slate-700">
               Email
@@ -140,6 +156,7 @@ export function LoginForm() {
             </div>
           </div>
 
+          </>}
           {error && (
             <div className="rounded-2xl border border-rose-100 bg-rose-50 p-4">
               <p className="text-sm font-medium text-rose-700">{error}</p>
@@ -148,10 +165,10 @@ export function LoginForm() {
 
           <Button
             type="submit"
-            disabled={isLoading || !email || !password}
+            disabled={isLoading || (mfaRequired ? !code : !email || !password)}
             className="h-12 w-full rounded-2xl bg-blue-600 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {isLoading ? 'Signing in...' : 'Sign in'}
+            {isLoading ? 'Signing in...' : mfaRequired ? 'Verify and sign in' : 'Sign in'}
             {!isLoading && <FiArrowRight className="h-4 w-4" />}
           </Button>
         </form>

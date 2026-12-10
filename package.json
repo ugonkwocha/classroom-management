@@ -22,6 +22,7 @@
     "framer-motion": "^12.40.0",
     "jsonwebtoken": "^9.0.3",
     "next": "^16.3.3",
+    "otpauth": "^9.4.1",
     "pdf-lib": "^1.17.1",
     "prisma": "^6.19.3",
     "qrcode": "^1.5.4",

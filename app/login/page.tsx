@@ -12,9 +12,9 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (isAuthenticated && !isLoading) {
-      router.push(getAuthenticatedHome(user?.roleSlugs));
+      router.push(user?.mfaSetupRequired ? '/account/security' : getAuthenticatedHome(user?.roleSlugs));
     }
-  }, [isAuthenticated, isLoading, router, user?.roleSlugs]);
+  }, [isAuthenticated, isLoading, router, user?.roleSlugs, user?.mfaSetupRequired]);
 
   if (isLoading) {
     return (

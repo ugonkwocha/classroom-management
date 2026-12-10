@@ -25,6 +25,7 @@ import {
   FiRefreshCw,
   FiSearch,
   FiSettings,
+  FiShield,
   FiTarget,
   FiUser,
   FiUserCheck,
@@ -959,6 +960,8 @@ function HomeContent() {
               isLoading={areAlertsLoading}
               onNavigate={handleTabChange}
             />
+
+            <a href="/account/security" aria-label="Account security" title="Account security" className="rounded-lg p-2 text-slate-600 hover:bg-blue-50"><FiShield className="h-5 w-5" /></a>
 
             {user && (
               <div className="hidden items-center gap-3 border-l border-slate-200 pl-4 sm:flex">
