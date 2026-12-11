@@ -31,6 +31,7 @@ export type CrmSyncStatus = 'PENDING' | 'SYNCED' | 'FAILED' | 'SKIPPED';
 
 export interface User {
   mfaSetupRequired?: boolean;
+  mfaEnabledAt?: string | null;
   mfaEnrollmentDeadline?: string | null;
   id: string;
   email: string;

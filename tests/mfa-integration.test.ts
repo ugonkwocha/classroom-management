@@ -7,6 +7,8 @@ import { authenticator, decryptMfaSecret, hashOpaqueToken, recoveryHash } from '
 import { createMfaChallenge, verifyMfaChallenge } from '@/lib/mfa';
 import { POST as login } from '@/app/api/auth/login/route';
 import { POST as logout } from '@/app/api/auth/logout/route';
+import { GET as policies, PUT as updatePolicy } from '@/app/api/auth/mfa/policy/route';
+import { enrollmentDeadline } from '@/lib/mfa-policy';
 import { POST as manage, GET as status } from '@/app/api/auth/mfa/route';
 import { POST as verify } from '@/app/api/auth/mfa/verify/route';
 import { POST as resetPassword } from '@/app/api/auth/password-reset/complete/route';
@@ -93,6 +95,34 @@ describe.skipIf(!enabled)('MFA API and database integration', () => {
     const response = await login(request('/api/auth/login', { email: user.email, password: 'ReplacementPassword123!' }, ''));
     expect((await response.json()).mfaRequired).toBe(true);
   });
+  it('limits role changes to verified superadmins and enforces secondary roles on existing sessions', async () => {
+    const path = '/api/auth/mfa/policy';
+    const list = await (await policies(request(path))).json();
+    const tutor = list.find(row => row.slug === 'tutor');
+    const body = { slug: 'tutor', password, updatedAt: tutor.updatedAt, deadline: new Date(0).toISOString() };
+    expect((await updatePolicy(request(path, body))).status).toBe(403);
+    await enableMfa();
+    expect((await updatePolicy(request(path, { ...body, password: 'wrong' }))).status).toBe(403);
+    expect((await updatePolicy(request(path, { ...body, slug: 'parent' }))).status).toBe(400);
+    const staff = await prisma.user.create({ data: { email: 'mfa-policy-staff@example.test', firstName: 'MFA', lastName: 'Staff', role: 'STAFF', password: user.password,
+      assignedRoles: { create: { roleSlug: 'tutor' } } } });
+    const staffCookie = AUTH_COOKIE_NAME + '=' + generateToken(staff);
+    expect((await policies(request(path, undefined, staffCookie))).status).toBe(403);
+    expect((await updatePolicy(request(path, body, staffCookie))).status).toBe(403);
+    expect((await updatePolicy(request(path, body))).status).toBe(200);
+    try {
+      expect((await updatePolicy(request(path, body))).status).toBe(409);
+      expect(await enrollmentDeadline(['staff'])).toBeNull();
+      expect(await getActiveSessionUser(request('/', undefined, staffCookie))).toBeNull();
+      expect((await getActiveSessionUser(request('/', undefined, staffCookie), true)).mfaSetupOnly).toBe(true);
+      vi.stubEnv('MFA_ENFORCE_AFTER', '2030-01-01T00:00:00Z');
+      expect(await enrollmentDeadline(['admin', 'tutor'])).toBe(body.deadline);
+      expect((await updatePolicy(request(path, { ...body, slug: 'admin', deadline: '2031-01-01T00:00:00.000Z' }))).status).toBe(400);
+    } finally {
+      await prisma.role.update({ where: { slug: 'tutor' }, data: { mfaRequiredAt: null } });
+    }
+  });
+
   it('keeps attempt limits across new challenges', async () => {
     const codes = await enableMfa();
     let challenge = await createMfaChallenge(user);

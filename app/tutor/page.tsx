@@ -10,11 +10,11 @@ import {
   FiCheckCircle,
   FiClock,
   FiExternalLink,
-  FiLogOut,
   FiSave,
   FiUsers,
 } from 'react-icons/fi';
 import { useAuth } from '@/lib/hooks/useAuth';
+import { ProfileMenu, SecurityReminder } from '@/components/AccountNavigation';
 
 type AttendanceStatus = 'PRESENT' | 'ABSENT' | 'LATE' | 'EXCUSED';
 type ProgressRating = 'EXCEEDING' | 'ON_TRACK' | 'NEEDS_SUPPORT';
@@ -255,13 +255,13 @@ export default function TutorDashboardPage() {
           </div>
           <div className="flex items-center gap-2">
             {isInternal && <Link href="/?tab=dashboard" className="hidden rounded-xl border border-white/15 px-4 py-2 text-sm font-bold hover:bg-white/10 sm:inline-flex">Admin workspace</Link>}
-            <a href="/account/security" className="text-sm font-bold">Account security</a>
-            <button type="button" onClick={handleLogout} className="inline-flex items-center gap-2 rounded-xl border border-white/15 px-4 py-2 text-sm font-bold hover:bg-white/10"><FiLogOut /> Sign out</button>
+            <ProfileMenu signOut={handleLogout} />
           </div>
         </div>
       </header>
 
       <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+        <SecurityReminder />
         <section className="rounded-3xl bg-gradient-to-br from-violet-700 to-[#06244a] p-7 text-white shadow-xl shadow-blue-950/10 sm:p-9">
           <p className="text-sm font-bold uppercase tracking-[0.18em] text-yellow-300">Teaching dashboard</p>
           <h1 className="mt-3 text-3xl font-black sm:text-4xl">Welcome, {dashboard?.tutor.firstName}</h1>

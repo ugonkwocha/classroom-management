@@ -204,7 +204,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider value={value}>
-      {user?.mfaEnrollmentDeadline && !user.mfaSetupRequired && pathname !== '/account/security' && <div role="status" className="border-b border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">Authenticator setup is required by {new Date(user.mfaEnrollmentDeadline).toLocaleString()}. <a href="/account/security" className="font-semibold underline">Set up two-factor authentication</a></div>}
       {user?.mfaSetupRequired && pathname !== '/account/security' ? <p className="p-8">Opening account security...</p> : children}
       {showIdleWarning && user && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 px-4">

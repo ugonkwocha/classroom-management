@@ -51,7 +51,3 @@ export function mfaDeadline(): string | null {
   if (!Number.isFinite(Date.parse(value))) throw new Error('MFA_ENFORCE_AFTER must be an ISO date');
   return new Date(value).toISOString();
 }
-export function requiresMfaEnrollment(roles: string[], enabled: boolean, now = Date.now()) {
-  const deadline = mfaDeadline();
-  return !enabled && roles.some(role => ['admin', 'superadmin'].includes(role)) && !!deadline && now >= Date.parse(deadline);
-}

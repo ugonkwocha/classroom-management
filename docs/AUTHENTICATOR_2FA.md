@@ -16,8 +16,8 @@ to production before the staging checklist below is approved.
    they individually enable 2FA. Enrolled accounts always require it.
 5. Deploy `develop` with `DB_INIT_MODE=migrate`. The additive migration adds MFA
    fields, short-lived challenges, and audit events. No database reset is needed.
-6. Sign in and click the shield icon in the CMS header, or open `/account/security`.
-   Tutors have an Account security link in their header.
+6. Choose Account Security in the sidebar or the profile menu. Tutors use the
+   profile menu. The direct route is `/account/security`.
 
 Use a different key and issuer for production. Do not rotate/remove the key after
 users enroll without a planned migration: encrypted TOTP secrets depend on it.
@@ -54,6 +54,12 @@ database backups and the separate key backup available.
 - Required accounts cannot disable MFA but can replace an authenticator using
   password and a valid recovery/authenticator code. Revert the staging deadline
   afterward if enforcement is not yet desired.
+
+Superadmins with 2FA can set independent requirements for Super Admin, Admin,
+Staff and Tutor under Settings > Two-factor authentication. Confirm each change
+with the current password. No redeployment is required. Optional does not turn
+off an enrolled authenticator. For multiple roles the earliest deadline wins.
+The Coolify deadline still sets the latest allowed date for both admin roles.
 
 Announce the deadline and verify recovery readiness before enabling production
 enforcement. There is no remembered-device bypass in the first release.

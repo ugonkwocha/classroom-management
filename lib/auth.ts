@@ -4,7 +4,7 @@ import { User, UserRole } from '@/types';
 import prisma from '@/lib/prisma';
 import { mergeRoleSlugs } from '@/lib/access-control';
 import type { RoleSlug } from '@/types';
-import { requiresMfaEnrollment } from '@/lib/mfa-crypto';
+import { due, enrollmentDeadline } from '@/lib/mfa-policy';
 
 const JWT_EXPIRY = '12h';
 export const AUTH_COOKIE_NAME = 'academy_session';
@@ -58,6 +58,7 @@ export interface TokenPayload {
 }
 
 export interface ActiveSessionUser extends TokenPayload {
+  mfaEnrollmentDeadline?: string | null;
   roleSlugs: RoleSlug[];
 }
 
@@ -141,7 +142,8 @@ export async function getActiveSessionUser(request: Request, allowMfaSetup = fal
   }
 
   if (user.mfaEnabledAt && !sessionUser.mfaVerified) return null;
-  const mfaSetupOnly = sessionUser.mfaSetupOnly || requiresMfaEnrollment(roleSlugs, !!user.mfaEnabledAt);
+  const deadline = user.mfaEnabledAt ? null : await enrollmentDeadline(roleSlugs);
+  const mfaSetupOnly = sessionUser.mfaSetupOnly || due(deadline);
   if (mfaSetupOnly && !allowMfaSetup) return null;
 
   return {
@@ -150,5 +152,6 @@ export async function getActiveSessionUser(request: Request, allowMfaSetup = fal
     role: user.role as UserRole,
     roleSlugs,
     mfaSetupOnly,
+    mfaEnrollmentDeadline: deadline,
   };
 }

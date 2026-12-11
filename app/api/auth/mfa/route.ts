@@ -4,7 +4,8 @@ import prisma from '@/lib/prisma';
 import { getActiveSessionUser, verifyPassword } from '@/lib/auth';
 import { loginResponse } from '@/lib/auth-response';
 import { auditMfa, consumeSecondFactor, reserveMfaAttempt, withMfaUser } from '@/lib/mfa';
-import { authenticator, decryptMfaSecret, encryptMfaSecret, mfaDeadline, mfaKey, newMfaSecret, newRecoveryCodes, recoveryHash, requiresMfaEnrollment, validTotpStep } from '@/lib/mfa-crypto';
+import { authenticator, decryptMfaSecret, encryptMfaSecret, mfaKey, newMfaSecret, newRecoveryCodes, recoveryHash, validTotpStep } from '@/lib/mfa-crypto';
+import { due, enrollmentDeadline } from '@/lib/mfa-policy';
 import { rateLimit } from '@/lib/rate-limit';
 
 const noStore = { 'Cache-Control': 'no-store' };
@@ -18,11 +19,12 @@ export async function GET(request: NextRequest) {
   let configured = true;
   try { mfaKey(); } catch { configured = false; }
   const events = await prisma.mfaAuditEvent.findMany({ where: { userId: user.id }, orderBy: { createdAt: 'desc' }, take: 10, select: { id: true, event: true, createdAt: true } });
+  const deadline = await enrollmentDeadline(session.roleSlugs);
   return NextResponse.json({
     enabled: !!user.mfaEnabledAt, enabledAt: user.mfaEnabledAt,
     remainingRecoveryCodes: user.mfaRecoveryHashes.length, configured,
-    required: requiresMfaEnrollment(session.roleSlugs, false),
-    enrollmentDeadline: session.roleSlugs.some(role => ['admin', 'superadmin'].includes(role)) ? mfaDeadline() : null,
+    required: due(deadline),
+    enrollmentDeadline: deadline,
     events,
   }, { headers: noStore });
 }
@@ -69,7 +71,7 @@ export async function POST(request: NextRequest) {
         return { updated, codes };
       }
       if (!user.mfaEnabledAt) return fail('Two-factor authentication is not enabled');
-      if (action === 'disable' && requiresMfaEnrollment(session.roleSlugs, false)) return fail('Two-factor authentication is required for your role. Contact the system operator for recovery.');
+      if (action === 'disable' && due(await enrollmentDeadline(session.roleSlugs, tx.role))) return fail('Two-factor authentication is required for your role. Contact the system operator for recovery.');
       if (!await consumeSecondFactor(tx, user, code)) {
         await auditMfa(tx, user.id, 'SECURITY_CODE_FAILED');
         return fail('Invalid or already-used authenticator or recovery code');

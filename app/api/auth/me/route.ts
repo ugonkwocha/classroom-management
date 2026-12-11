@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { PrismaClient } from '@prisma/client';
 import { getActiveSessionUser } from '@/lib/auth';
-import { mfaDeadline } from '@/lib/mfa-crypto';
 
 const prisma = new PrismaClient();
 
@@ -40,7 +39,7 @@ export async function GET(request: NextRequest) {
       ...user,
       roleSlugs: sessionUser.roleSlugs,
       mfaSetupRequired: !!sessionUser.mfaSetupOnly,
-      mfaEnrollmentDeadline: !user.mfaEnabledAt && sessionUser.roleSlugs.some(role => ['admin', 'superadmin'].includes(role)) ? mfaDeadline() : null,
+      mfaEnrollmentDeadline: sessionUser.mfaEnrollmentDeadline,
     });
   } catch (error) {
     console.error('Get user error:', error);

@@ -84,6 +84,7 @@ enum UserRole {
 }
 
 model Role {
+  mfaRequiredAt DateTime?
   slug        String   @id
   label       String
   description String?

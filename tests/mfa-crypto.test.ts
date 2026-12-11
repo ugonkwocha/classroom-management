@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { authenticator, decryptMfaSecret, encryptMfaSecret, mfaKey, newMfaSecret, newRecoveryCodes, recoveryHash, requiresMfaEnrollment, validTotpStep } from '@/lib/mfa-crypto';
+import { authenticator, decryptMfaSecret, encryptMfaSecret, mfaKey, newMfaSecret, newRecoveryCodes, recoveryHash, validTotpStep } from '@/lib/mfa-crypto';
+import { environmentDeadline, due } from '@/lib/mfa-policy';
 
 describe('MFA cryptography and policy', () => {
   beforeEach(() => { vi.stubEnv('MFA_ENCRYPTION_KEY', 'a'.repeat(64)); vi.stubEnv('MFA_ENFORCE_AFTER', ''); });
@@ -38,12 +39,12 @@ describe('MFA cryptography and policy', () => {
     expect(recoveryHash('u1', codes[0])).not.toBe(recoveryHash('u2', codes[0]));
   });
   it('leaves enforcement off by default and applies the deadline only to admin roles', () => {
-    expect(requiresMfaEnrollment(['admin'], false)).toBe(false);
+    expect(environmentDeadline(['admin'])).toBeNull();
     vi.stubEnv('MFA_ENFORCE_AFTER', '2027-01-01T00:00:00Z');
     const deadline = Date.parse('2027-01-01T00:00:00Z');
-    expect(requiresMfaEnrollment(['superadmin'], false, deadline - 1)).toBe(false);
-    expect(requiresMfaEnrollment(['parent', 'admin'], false, deadline)).toBe(true);
-    expect(requiresMfaEnrollment(['admin'], true, deadline)).toBe(false);
-    for (const role of ['staff', 'tutor', 'parent', 'student']) expect(requiresMfaEnrollment([role], false, deadline)).toBe(false);
+    expect(Date.parse(environmentDeadline(['superadmin']))).toBe(deadline);
+    expect(Date.parse(environmentDeadline(['parent', 'admin']))).toBe(deadline);
+    expect(due(new Date(0).toISOString())).toBe(true);
+    for (const role of ['staff', 'tutor', 'parent', 'student']) expect(environmentDeadline([role])).toBeNull();
   });
 });

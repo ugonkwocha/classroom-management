@@ -50,6 +50,8 @@ import { EmailLogsManagement } from '@/components/EmailLogsManagement';
 import { EmailTemplatesManagement } from '@/components/EmailTemplatesManagement';
 import { ConfirmedRegistrationsManagement } from '@/components/ConfirmedRegistrationsManagement';
 import { CertificateSettingsManagement } from '@/components/CertificateSettingsManagement';
+import { ProfileMenu, SecurityReminder } from '@/components/AccountNavigation';
+import { MfaPolicySettings } from '@/components/MfaPolicySettings';
 import { getAuthenticatedHome } from '@/lib/parent-access';
 
 type Tab =
@@ -808,6 +810,8 @@ function HomeContent() {
             </button>
           );
         })}
+        <a href="/account/security" className="flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-semibold hover:bg-white/10"><FiShield size={20} />Account Security</a>
+        <button onClick={handleLogout} className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-sm font-semibold hover:bg-white/10"><FiLogOut size={20} />Sign Out</button>
       </nav>
 
       <div className="p-4">
@@ -869,7 +873,7 @@ function HomeContent() {
               <FiMenu className="h-5 w-5" />
             </button>
 
-            <div className="min-w-48 flex-1">
+            <div className="min-w-0 flex-1 sm:min-w-40">
               <h1 className="text-xl font-bold tracking-normal text-slate-950 2xl:text-2xl">{currentPage.title}</h1>
               <p className="mt-1 text-sm text-slate-500">{currentPage.subtitle}</p>
             </div>
@@ -961,29 +965,7 @@ function HomeContent() {
               onNavigate={handleTabChange}
             />
 
-            <a href="/account/security" aria-label="Account security" title="Account security" className="rounded-lg p-2 text-slate-600 hover:bg-blue-50"><FiShield className="h-5 w-5" /></a>
-
-            {user && (
-              <div className="hidden items-center gap-3 border-l border-slate-200 pl-4 sm:flex">
-                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-blue-100 text-blue-700">
-                  <FiUser className="h-5 w-5" />
-                </div>
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-bold text-slate-950">
-                    {user.firstName} {user.lastName}
-                  </p>
-                  <p className="text-xs capitalize text-slate-500">{user.role.toLowerCase()}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  className="rounded-xl p-2 text-slate-500 transition hover:bg-red-50 hover:text-red-600"
-                  aria-label="Logout"
-                >
-                  <FiLogOut className="h-5 w-5" />
-                </button>
-              </div>
-            )}
+            <ProfileMenu signOut={handleLogout} />
           </div>
         </header>
 
@@ -997,6 +979,7 @@ function HomeContent() {
             </div>
           ) : (
             <>
+              {activeTab === 'dashboard' && <SecurityReminder />}
               {activeTab === 'dashboard' && (
                 <Dashboard
                   onNavigate={handleTabChange}
@@ -1041,6 +1024,7 @@ function HomeContent() {
                   description="Dashboard analytics are available now. A fuller reports workspace can be designed after the core management screens are updated."
                 />
               )}
+              {activeTab === 'settings' && user.role === 'SUPERADMIN' && <MfaPolicySettings />}
               {activeTab === 'settings' && (
                 <CertificateSettingsManagement />
               )}
