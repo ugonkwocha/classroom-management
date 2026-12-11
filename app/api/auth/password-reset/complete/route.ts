@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { hashPassword } from '@/lib/auth';
-import { hashPasswordResetToken } from '@/lib/password-resets';
+import { notifyReset } from '@/lib/password-reset-service';
+import { withMfaUser as withLockedActiveUser } from '@/lib/mfa';
+import { hashPasswordResetToken, RESET_WINDOW_MS } from '@/lib/password-resets';
 import { rateLimit } from '@/lib/rate-limit';
 
 export async function POST(request: NextRequest) {
@@ -21,6 +23,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Password reset token and password are required' }, { status: 400 });
     }
 
+    if (Buffer.byteLength(password) > 72) {
+      return NextResponse.json({ error: 'Password exceeds the 72-byte limit.' }, { status: 400 });
+    }
     if (password.length < 8) {
       return NextResponse.json({ error: 'Password must be at least 8 characters long' }, { status: 400 });
     }
@@ -37,30 +42,42 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    if (!resetToken || resetToken.usedAt || resetToken.expiresAt < new Date() || !resetToken.user.isActive) {
+    if (!resetToken || resetToken.usedAt || resetToken.expiresAt <= new Date() || resetToken.createdAt.getTime() <= Date.now() - RESET_WINDOW_MS || !resetToken.user.isActive) {
       return NextResponse.json({ error: 'This password reset link is invalid or has expired' }, { status: 400 });
     }
 
     const hashedPassword = await hashPassword(password);
 
-    await prisma.$transaction(async (tx) => {
-      await tx.user.update({
-        where: { id: resetToken.userId },
-        data: {
-          password: hashedPassword,
-          tokenVersion: { increment: 1 },
+    const changed = await withLockedActiveUser(resetToken.userId, async (tx, user) => {
+      const now = new Date();
+      const claimed = await tx.passwordResetToken.updateMany({
+        where: {
+          id: resetToken.id, userId: user.id, usedAt: null, expiresAt: { gt: now },
+          createdAt: { gt: new Date(now.getTime() - RESET_WINDOW_MS) },
         },
+        data: { usedAt: now },
       });
-
-      await tx.passwordResetToken.update({
-        where: { id: resetToken.id },
-        data: { usedAt: new Date() },
+      if (!claimed.count) return null;
+      await tx.passwordResetToken.updateMany({
+        where: { userId: user.id, usedAt: null }, data: { usedAt: now },
+      });
+      await tx.mfaChallenge.deleteMany({ where: { userId: user.id } });
+      return tx.user.update({
+        where: { id: user.id },
+        data: {
+          password: hashedPassword, tokenVersion: { increment: 1 },
+          mfaPendingSecret: null, mfaPendingExpiresAt: null,
+        },
+        select: { id: true, email: true, firstName: true, lastName: true, role: true },
       });
     });
-
+    if (!changed) {
+      return NextResponse.json({ error: 'This password reset link is invalid or has expired' }, { status: 400 });
+    }
+    await notifyReset(changed);
     return NextResponse.json({ success: true });
-  } catch (error) {
-    console.error('Complete password reset error:', error);
+  } catch {
+    console.error('Complete password reset error:');
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

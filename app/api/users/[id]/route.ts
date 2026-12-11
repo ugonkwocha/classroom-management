@@ -141,7 +141,7 @@ export async function PUT(
       }
     }
 
-    const shouldInvalidateSessions = (role && role !== user.role) ||
+    const shouldInvalidateSessions = (email && email !== user.email) || (role && role !== user.role) ||
       (isActive !== undefined && isActive !== user.isActive);
 
     const updatedUser = await prisma.$transaction(async (tx) => {
@@ -196,6 +196,11 @@ export async function PUT(
         });
       }
 
+      if (shouldInvalidateSessions) {
+        await tx.passwordResetToken.updateMany({
+          where: { userId: id, usedAt: null }, data: { usedAt: new Date() },
+        });
+      }
       return updated;
     });
 

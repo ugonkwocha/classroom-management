@@ -64,7 +64,7 @@ interface UserInvitationEmailParams {
 
 interface PasswordResetEmailParams {
   recipient: EmailRecipient;
-  requestedByName: string;
+  requestedByName?: string;
   resetUrl: string;
   expiresAt: string;
 }
@@ -873,7 +873,9 @@ export async function sendParentPortalActivationEmail(
 
 function buildPasswordResetEmail(params: PasswordResetEmailParams) {
   const safeName = escapeHtml(params.recipient.name || 'there');
-  const safeRequestedByName = escapeHtml(params.requestedByName);
+  const requestText = params.requestedByName
+    ? params.requestedByName + ' requested a password reset for your 9jacodekids Academy account.'
+    : 'We received a request to reset your 9jacodekids Academy password.';
   const safeResetUrl = escapeHtml(params.resetUrl);
   const safeExpiresAt = escapeHtml(params.expiresAt);
 
@@ -889,17 +891,17 @@ function buildPasswordResetEmail(params: PasswordResetEmailParams) {
         <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:18px;margin-top:18px;padding:28px;">
           <h1 style="margin:0 0 12px;font-size:24px;line-height:1.25;color:#0f172a;">Reset your password</h1>
           <p style="margin:0 0 18px;color:#475569;font-size:15px;line-height:1.65;">
-            Hello ${safeName}, ${safeRequestedByName} requested a password reset for your 9jacodekids Academy account.
+            Hello ${safeName}, ${escapeHtml(requestText)}
           </p>
           <p style="margin:0 0 22px;color:#475569;font-size:15px;line-height:1.65;">
-            Use the button below to choose a new password. This link expires on ${safeExpiresAt}.
+            This one-time link is valid for 15 minutes, until ${safeExpiresAt}.
           </p>
           <a href="${safeResetUrl}" style="display:inline-block;background:#2563eb;color:#ffffff;text-decoration:none;padding:12px 18px;border-radius:10px;font-weight:700;">Reset Password</a>
           <p style="margin:18px 0 0;color:#475569;font-size:13px;line-height:1.6;">
-            Reset link: <a href="${safeResetUrl}" style="color:#2563eb;">${safeResetUrl}</a>
+            Reset link: <a href="${safeResetUrl}" style="color:#2563eb;word-break:break-all;">${safeResetUrl}</a>
           </p>
           <p style="margin:18px 0 0;color:#64748b;font-size:13px;line-height:1.6;">
-            If you were not expecting this reset, contact your academy administrator.
+            If you did not request this, ignore this email. Your password will not change.
           </p>
         </div>
 
@@ -914,15 +916,21 @@ function buildPasswordResetEmail(params: PasswordResetEmailParams) {
     '9jacodekids Academy',
     '',
     `Hello ${params.recipient.name || 'there'},`,
-    `${params.requestedByName} requested a password reset for your 9jacodekids Academy account.`,
+    requestText,
     '',
     `Reset password: ${params.resetUrl}`,
     `Expires: ${params.expiresAt}`,
     '',
-    'If you were not expecting this reset, contact your academy administrator.',
+    'If you did not request this, ignore this email. Your password will not change.',
   ].join('\n');
 
   return { subject, html, text };
+}
+
+export function sendPasswordChangedEmail(recipient: EmailRecipient) {
+  const subject = 'Your 9jacodekids Academy password was changed';
+  const text = 'Your password was reset and all devices were signed out. Your two-factor authentication settings have not changed. If this was not you, contact your academy administrator immediately.';
+  return sendTransactionalEmail(recipient, { subject, text, html: `<h2>${subject}</h2><p>${text}</p>` });
 }
 
 export async function sendPasswordResetEmail(params: PasswordResetEmailParams): Promise<EmailResponse> {

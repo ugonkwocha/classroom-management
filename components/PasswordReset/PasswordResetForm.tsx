@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { FiEye, FiEyeOff } from 'react-icons/fi';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -17,7 +18,31 @@ interface PasswordResetPreview {
   expiresAt: string;
 }
 
-export function PasswordResetForm({ token }: PasswordResetFormProps) {
+function PasswordField({ id, label, value, setValue }: {
+  id: string; label: string; value: string; setValue: (value: string) => void;
+}) {
+  const [visible, setVisible] = useState(false);
+  const action = (visible ? 'Hide ' : 'Show ') + label.toLowerCase();
+  return (
+    <div>
+      <label htmlFor={id} className="mb-2 block text-sm font-bold text-slate-700">{label}</label>
+      <div className="relative">
+        <input id={id} type={visible ? 'text' : 'password'} autoComplete="new-password"
+          value={value} onChange={event => setValue(event.target.value)} required minLength={8}
+          placeholder="At least 8 characters"
+          className="w-full rounded-xl border border-slate-200 px-4 py-3 pr-12 text-sm text-slate-900 focus:outline-blue-600" />
+        <button type="button" onClick={() => setVisible(!visible)} aria-label={action} title={action}
+          className="absolute inset-y-0 right-0 flex w-12 items-center justify-center text-slate-500 hover:text-blue-600">
+          {visible ? <FiEyeOff /> : <FiEye />}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function PasswordResetForm({ token: legacyToken }: PasswordResetFormProps) {
+  const [token] = useState(() => typeof window === 'undefined' ? legacyToken :
+    new URLSearchParams(window.location.hash.slice(1)).get('token') || legacyToken);
   const router = useRouter();
   const [resetRequest, setResetRequest] = useState<PasswordResetPreview | null>(null);
   const [password, setPassword] = useState('');
@@ -36,7 +61,10 @@ export function PasswordResetForm({ token }: PasswordResetFormProps) {
       }
 
       try {
-        const response = await fetch(`/api/auth/password-reset/verify?token=${encodeURIComponent(token)}`);
+        const response = await fetch('/api/auth/password-reset/verify', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token }),
+        });
         const data = await response.json();
 
         if (!response.ok) {
@@ -81,8 +109,10 @@ export function PasswordResetForm({ token }: PasswordResetFormProps) {
         throw new Error(data.error || 'Failed to reset password');
       }
 
+      setPassword('');
+      setConfirmPassword('');
       setIsComplete(true);
-      setTimeout(() => router.push('/login'), 1200);
+      setTimeout(() => router.replace('/login'), 1200);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to reset password');
     } finally {
@@ -116,6 +146,9 @@ export function PasswordResetForm({ token }: PasswordResetFormProps) {
           <div className="rounded-2xl border border-rose-100 bg-rose-50 p-4 text-sm font-medium text-rose-700">
             {error}
           </div>
+          <Link href="/forgot-password" className="block text-center text-sm font-bold text-blue-600">
+            Request a new link
+          </Link>
           <Link href="/login" className="block text-center text-sm font-bold text-blue-600">
             Back to sign in
           </Link>
@@ -134,37 +167,8 @@ export function PasswordResetForm({ token }: PasswordResetFormProps) {
             </p>
           </div>
 
-          <div>
-            <label htmlFor="password" className="mb-2 block text-sm font-bold text-slate-700">
-              New Password
-            </label>
-            <input
-              id="password"
-              type="password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              required
-              minLength={8}
-              className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-900 shadow-sm outline-none transition focus:border-blue-300 focus:ring-4 focus:ring-blue-50"
-              placeholder="At least 8 characters"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="confirmPassword" className="mb-2 block text-sm font-bold text-slate-700">
-              Confirm New Password
-            </label>
-            <input
-              id="confirmPassword"
-              type="password"
-              value={confirmPassword}
-              onChange={(event) => setConfirmPassword(event.target.value)}
-              required
-              minLength={8}
-              className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-900 shadow-sm outline-none transition focus:border-blue-300 focus:ring-4 focus:ring-blue-50"
-              placeholder="Repeat password"
-            />
-          </div>
+          <PasswordField id="password" label="New password" value={password} setValue={setPassword} />
+          <PasswordField id="confirmPassword" label="Confirm new password" value={confirmPassword} setValue={setConfirmPassword} />
 
           {error && (
             <div className="rounded-2xl border border-rose-100 bg-rose-50 p-3 text-sm font-medium text-rose-700">

@@ -13,6 +13,13 @@ import { POST as manage, GET as status } from '@/app/api/auth/mfa/route';
 import { POST as verify } from '@/app/api/auth/mfa/verify/route';
 import { POST as resetPassword } from '@/app/api/auth/password-reset/complete/route';
 import { hashPasswordResetToken } from '@/lib/password-resets';
+import { requestSelfReset } from '@/lib/password-reset-service';
+import { sendPasswordResetEmail } from '@/lib/email';
+
+vi.mock('@/lib/email', () => ({
+  sendPasswordResetEmail: vi.fn(async () => ({ success: true })),
+  sendPasswordChangedEmail: vi.fn(async () => ({ success: false })),
+}));
 
 // Explicit opt-in: run only against a disposable LOCAL database, never staging/production.
 const enabled = process.env.MFA_INTEGRATION_TESTS === '1';
@@ -46,6 +53,37 @@ describe.skipIf(!enabled)('MFA API and database integration', () => {
     cookie = `${AUTH_COOKIE_NAME}=${generateToken(user)}`;
   });
   afterAll(async () => { await prisma.user.deleteMany({ where: { email: { endsWith: '@example.test' }, firstName: 'MFA' } }); await prisma.$disconnect(); vi.unstubAllEnvs(); });
+
+  it('limits reset requests, ignores unknown and disabled accounts, and consumes links once', async () => {
+    vi.stubEnv('APP_URL', 'https://staging.example.test');
+    const send = vi.mocked(sendPasswordResetEmail);
+    send.mockClear();
+    await requestSelfReset('missing@example.test');
+    await prisma.user.update({ where: { id: user.id }, data: { isActive: false } });
+    await requestSelfReset(user.email);
+    expect(send).not.toHaveBeenCalled();
+    await prisma.user.update({ where: { id: user.id }, data: { isActive: true } });
+    await Promise.all(Array.from({ length: 5 }, () => requestSelfReset(user.email.toUpperCase())));
+    expect(send).toHaveBeenCalledTimes(3);
+    const tokens = send.mock.calls.map(([args]) => {
+      expect(args.resetUrl).toMatch(/^https:\/\/staging\.example\.test\/reset-password#token=/);
+      return args.resetUrl.split('#token=')[1];
+    });
+    const submit = (token: string) => resetPassword(request('/api/auth/password-reset/complete', {
+      token, password: 'ReplacementPassword123!',
+    }, ''));
+    await prisma.passwordResetToken.update({
+      where: { tokenHash: hashPasswordResetToken(tokens[0]) }, data: { expiresAt: new Date(0) },
+    });
+    expect((await submit(tokens[0])).status).toBe(400);
+    const responses = await Promise.all([submit(tokens[1]), submit(tokens[1])]);
+    expect(responses.map(r => r.status).sort()).toEqual([200, 400]);
+    expect((await submit(tokens[2])).status).toBe(400);
+    expect(await getActiveSessionUser(request('/api/auth/me'))).toBeNull();
+    const logs = await prisma.emailLog.findMany({ where: { recipientEmail: user.email } });
+    expect(logs).toHaveLength(4);
+    for (const token of tokens) expect(JSON.stringify(logs)).not.toContain(token);
+  });
 
   it('requires authentication and keeps password-only accounts working before rollout', async () => {
     expect((await manage(request('/api/auth/mfa', { action: 'setup', password }, ''))).status).toBe(401);

@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
-import { hashPasswordResetToken } from '@/lib/password-resets';
+import { hashPasswordResetToken, RESET_WINDOW_MS } from '@/lib/password-resets';
 import { rateLimit } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET(request: NextRequest) {
+export async function POST(request: NextRequest) {
   try {
     const limitedResponse = rateLimit(request, {
       keyPrefix: 'auth:password-reset-verify',
@@ -14,16 +14,16 @@ export async function GET(request: NextRequest) {
     });
     if (limitedResponse) return limitedResponse;
 
-    const token = request.nextUrl.searchParams.get('token');
+    const token = (await request.json())?.token;
 
-    if (!token) {
+    if (!token || typeof token !== 'string') {
       return NextResponse.json({ error: 'Password reset token is required' }, { status: 400 });
     }
 
     const resetToken = await prisma.passwordResetToken.findUnique({
       where: { tokenHash: hashPasswordResetToken(token) },
       select: {
-        id: true,
+        createdAt: true,
         expiresAt: true,
         usedAt: true,
         user: {
@@ -37,7 +37,7 @@ export async function GET(request: NextRequest) {
       },
     });
 
-    if (!resetToken || resetToken.usedAt || resetToken.expiresAt < new Date() || !resetToken.user.isActive) {
+    if (!resetToken || resetToken.usedAt || resetToken.expiresAt <= new Date() || resetToken.createdAt.getTime() <= Date.now() - RESET_WINDOW_MS || !resetToken.user.isActive) {
       return NextResponse.json({ error: 'This password reset link is invalid or has expired' }, { status: 404 });
     }
 
@@ -47,8 +47,8 @@ export async function GET(request: NextRequest) {
       lastName: resetToken.user.lastName,
       expiresAt: resetToken.expiresAt,
     });
-  } catch (error) {
-    console.error('Verify password reset error:', error);
+  } catch {
+    console.error('Verify password reset error:');
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

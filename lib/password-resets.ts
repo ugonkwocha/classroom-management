@@ -1,8 +1,7 @@
 import crypto from 'crypto';
 import type { UserRole } from '@/types';
-import { getAppBaseUrl } from '@/lib/user-invitations';
 
-export const PASSWORD_RESET_EXPIRY_HOURS = 24;
+export const RESET_WINDOW_MS = 15 * 60_000;
 
 export function createPasswordResetToken(): string {
   return crypto.randomBytes(32).toString('base64url');
@@ -13,13 +12,18 @@ export function hashPasswordResetToken(token: string): string {
 }
 
 export function getPasswordResetExpiry(): Date {
-  const expiresAt = new Date();
-  expiresAt.setHours(expiresAt.getHours() + PASSWORD_RESET_EXPIRY_HOURS);
-  return expiresAt;
+  return new Date(Date.now() + RESET_WINDOW_MS);
 }
 
-export function buildPasswordResetUrl(token: string, requestOrigin?: string | null): string {
-  return `${getAppBaseUrl(requestOrigin)}/reset-password?token=${encodeURIComponent(token)}`;
+export function buildPasswordResetUrl(token: string): string {
+  const configured = process.env.APP_URL || process.env.COOLIFY_URL?.split(',')[0] || process.env.NEXT_PUBLIC_APP_URL;
+  const url = new URL(configured || 'http://localhost:3000');
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if (local ? process.env.NODE_ENV === 'production' : url.protocol !== 'https:') {
+    throw new Error('Configure APP_URL with the public HTTPS address before sending reset links');
+  }
+  // Fragments stay out of HTTP access logs and referrers.
+  return `${url.origin}/reset-password#token=${encodeURIComponent(token)}`;
 }
 
 export function canResetUserPassword(actorRole: UserRole, targetRole: UserRole): boolean {

@@ -154,6 +154,9 @@ export function LoginForm() {
                 {showPassword ? <FiEyeOff className="h-5 w-5" /> : <FiEye className="h-5 w-5" />}
               </button>
             </div>
+            <Link href="/forgot-password" className="mt-2 block text-right text-sm font-semibold text-blue-600 hover:underline">
+              Forgot password?
+            </Link>
           </div>
 
           </>}
