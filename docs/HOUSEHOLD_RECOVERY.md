@@ -6,6 +6,8 @@ This procedure protects the link between a child, their guardians and their paym
 
 | Task in Families | Expected result |
 | --- | --- |
+| Add or edit a guardian | Select the country and enter a valid phone number for each guardian. Email alone is insufficient. Student phone numbers remain optional. |
+| Enrol a family | Check the primary guardian’s phone. Correct a missing number on a new WordPress import or update an existing record in Families. The original submission remains intact. |
 | Choose **Edit Family** and change the display name | No guardian rows are replaced. Account links, active status and review flags stay intact. |
 | Choose **Edit guardian** on one person | Only that guardian is edited. If a concurrent edit is detected, reload the record before trying again. |
 | Correct an email, phone number or phone country code | A substantive contact change puts that guardian under review. The account link stays on record. Parent access through that guardian pauses. An unverified primary contact is withheld from the child's legacy contact fields. |
@@ -35,6 +37,7 @@ If ownership is uncertain, pause the affected access and outbound communications
 | --- | --- |
 | `missing_family` | Establish the child's correct household from the original enrolment and a verified guardian. |
 | `shared_email` or `shared_phone` | Check each family independently. A shared contact can be legitimate. The phone comparison strips punctuation and considers the country code. Review format differences manually. |
+| `missing_guardian_phone` | Obtain the guardian’s actual number through a trusted channel. Edit that person in Families and complete contact review. Never supply a placeholder. |
 | `guardian_review` | Confirm identity, active status, login ownership and access to all children in the family. Keep the hold if anything conflicts. |
 | `primary_count` | Review why a household has zero or more than one active primary guardian. Check archive status before acting. |
 | `receipt_owner_check` | Compare the receipt's recorded household with the child's present household. A move can explain the difference. Preserve the original payment history. |

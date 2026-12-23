@@ -1,4 +1,5 @@
 import prisma from '@/lib/prisma';
+import { requireGuardianPhone, requirePrimaryGuardianPhone } from './guardian-phone';
 import { buildFamilyDisplayName, normalizeEmail, normalizePhone } from '@/lib/family-utils';
 
 type GuardianInput = {
@@ -84,6 +85,12 @@ export function normalizeGuardianInput(guardian: GuardianInput) {
   };
 }
 
+// Old records can be read without a phone. Require a valid number on every profile write.
+export function guardianForSave(guardian: GuardianInput) {
+  requireGuardianPhone(guardian);
+  return normalizeGuardianInput(guardian);
+}
+
 export function primaryGuardianLegacyData(guardian: GuardianInput | null | undefined) {
   if (guardian?.needsReview || guardian?.isActive === false) guardian = null;
   return {
@@ -104,6 +111,7 @@ export async function ensureFamilyForStudentInput(data: any, tx: typeof prisma =
       throw new Error('Selected family was not found');
     }
 
+    requirePrimaryGuardianPhone(family.guardians);
     return family;
   }
 
@@ -123,10 +131,7 @@ export async function ensureFamilyForStudentInput(data: any, tx: typeof prisma =
     throw new Error('Parent/guardian first and last name are required');
   }
 
-  const guardianData = normalizeGuardianInput(guardianInput);
-  if (!guardianData.email && !guardianData.phone) {
-    throw new Error('Parent/guardian email or phone is required');
-  }
+  const guardianData = guardianForSave(guardianInput);
 
   const family = await tx.family.create({
     data: {

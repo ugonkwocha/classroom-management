@@ -50,7 +50,7 @@ manifest before
 start
 start
 node scripts/backfill-families.js > "$work/preview.json"
-node -e 'const r=require(process.argv[1]); if(!r.issues.some(i=>i.type==="shared_phone")) throw Error("Missing shared phone"); console.log(JSON.stringify(r))' "$work/preview.json"
+node -e 'const r=require(process.argv[1]); if(!r.issues.some(i=>i.type==="shared_phone")) throw Error("Missing shared phone"); if(!r.issues.some(i=>i.type==="missing_guardian_phone" && i.guardianId==="demo-secondary")) throw Error("Missing guardian phone was overlooked"); console.log(JSON.stringify(r))' "$work/preview.json"
 manifest after
 cmp "$work/before.json" "$work/after.json"
 echo 'PASS  Older database upgrades, two starts and read-only preview preserve records'

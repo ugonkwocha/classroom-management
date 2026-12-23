@@ -54,6 +54,28 @@ async function smoke() {
       console.log('PASS  Fresh web process displayed the saved household after restart');
       return;
     }
+    await page.goto(base + '/?tab=families');
+    await page.getByRole('button', { name: 'Add Family', exact: true }).click();
+    const create = page.getByRole('button', { name: 'Create Family', exact: true });
+    const form = page.locator('form').filter({ has: create });
+    const phone = page.getByRole('textbox', { name: 'Guardian Phone', exact: true });
+    await form.locator('input').nth(1).fill('Test');
+    await form.locator('input').nth(2).fill('Guardian');
+    await form.locator('input[type=email]').fill('guardian@example.invalid');
+    await create.click();
+    assert.equal(await phone.evaluate(input => input.validity.valueMissing), true);
+    await page.getByText('Guardian Phone is required.', { exact: true }).waitFor();
+    await phone.fill('123');
+    assert.equal(await phone.evaluate(input => input.validity.valid), false);
+    await phone.fill('+234 800 000 0009');
+    assert.equal(await phone.evaluate(input => input.validity.valid), true);
+    const country = page.getByRole('combobox', { name: 'Guardian Phone country' });
+    await country.selectOption('CA');
+    assert.equal(await phone.evaluate(input => input.validity.valid), false);
+    await phone.fill('+1 (416) 555-0100');
+    assert.equal(await phone.evaluate(input => input.validity.valid), true);
+    await form.getByRole('button', { name: 'Cancel' }).click();
+    console.log('PASS  Adding a family requires a phone even with an email and checks the selected country');
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 850 });
       await page.goto(base + '/?tab=families&familyId=demo-family-1');
@@ -68,6 +90,13 @@ async function smoke() {
       console.log('PASS  Family rename at ' + width + 'px preserved both guardians and their account and review state');
     }
     await page.getByRole('button', { name: 'Edit guardian', exact: true }).first().click();
+    const savedNumber = await phone.inputValue();
+    await phone.fill('');
+    await page.getByRole('button', { name: 'Save Changes' }).click();
+    assert.equal(await phone.evaluate(input => input.validity.valueMissing), true);
+    assert.deepEqual(await guardians(), before);
+    await phone.fill(savedNumber);
+    console.log('PASS  Clearing the guardian phone on mobile leaves the guardian unchanged');
     await page.getByLabel('Guardian First Name', { exact: true }).fill('Corrected');
     const response = page.waitForResponse(r => r.request().method() === 'PUT' && r.url().endsWith('/api/families/demo-family-1'));
     await page.getByRole('button', { name: 'Save Changes' }).click();

@@ -1,6 +1,7 @@
 import prisma from '@/lib/prisma';
+import { requirePrimaryGuardianPhone } from '@/lib/guardian-phone';
 import { buildFamilyDisplayName, normalizeEmail, normalizePhone } from '@/lib/family-utils';
-import { normalizeGuardianInput, primaryGuardianLegacyData } from '@/lib/family-server';
+import { guardianForSave, primaryGuardianLegacyData } from '@/lib/family-server';
 
 export type PaidRegistrationChildInput = {
   firstName: string;
@@ -102,10 +103,11 @@ export async function ensurePaidFamily(
     });
 
     if (!family || family.isArchived) throw new Error('Select an active family');
+    requirePrimaryGuardianPhone(family.guardians);
     return family;
   }
 
-  const guardianData = normalizeGuardianInput({
+  const guardianData = guardianForSave({
     ...guardian,
     relationship: guardian.relationship || 'PARENT',
     isPrimary: true,

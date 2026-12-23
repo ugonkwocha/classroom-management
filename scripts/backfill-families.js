@@ -31,6 +31,7 @@ function previewFamilies(students, guardians, receipts) {
   for (const g of guardians) {
     families.add(g.familyId);
     if (g.isPrimary && g.isActive) primaries.set(g.familyId, (primaries.get(g.familyId) || 0) + 1);
+    if (!g.phone?.match(/\d/)) issues.push({ type: 'missing_guardian_phone', familyId: g.familyId, guardianId: g.id });
     if (g.needsReview) issues.push({ type: 'guardian_review', familyId: g.familyId, guardianId: g.id });
     index(g, g.email, g.phone, g.phoneCountryCode);
   }

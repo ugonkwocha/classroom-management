@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import { guardianPhoneError, GuardianPhoneError } from '@/lib/guardian-phone';
 import { getActiveSessionUser } from '@/lib/auth';
 import { checkPermission, PERMISSIONS } from '@/lib/permissions';
 import { familyInclude, primaryGuardianLegacyData } from '@/lib/family-server';
@@ -51,6 +52,9 @@ export async function POST(
       for (const guardian of source.guardians) {
         const key = guardianKey(guardian);
         if (key && existingKeys.has(key)) continue;
+        if (guardianPhoneError(guardian.phone, guardian.phoneCountryCode)) {
+          throw new GuardianPhoneError('Add a valid phone number to each guardian being copied before merging families.');
+        }
 
         await tx.parentGuardian.create({
           data: {
@@ -100,6 +104,7 @@ export async function POST(
 
     return NextResponse.json(mergedFamily);
   } catch (error) {
+    if (error instanceof GuardianPhoneError) return NextResponse.json({ error: error.message }, { status: 400 });
     console.error('Error merging families:', error);
     return NextResponse.json(
       { error: error instanceof Error ? error.message : 'Failed to merge families' },

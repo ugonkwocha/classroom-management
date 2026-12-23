@@ -1,3 +1,4 @@
+import { GuardianPhoneError, requireGuardianPhone } from '@/lib/guardian-phone';
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getActiveSessionUser } from '@/lib/auth';
@@ -177,6 +178,9 @@ export async function PUT(
             })
           : null;
       const primaryGuardian = getPrimaryGuardian(family);
+      if (!primaryGuardian && (data.parentPhone !== undefined || data.parentPhoneCountryCode !== undefined)) {
+        requireGuardianPhone({ phone: effectiveParentPhone, phoneCountryCode: data.parentPhoneCountryCode ?? currentStudent.parentPhoneCountryCode });
+      }
 
       return tx.student.update({
         where: { id, familyId: currentStudent.familyId },
@@ -222,6 +226,7 @@ export async function PUT(
 
     return NextResponse.json(student);
   } catch (error) {
+    if (error instanceof GuardianPhoneError) return NextResponse.json({ error: error.message }, { status: 400 });
     console.error('Error updating student:', error);
     return NextResponse.json(
       { error: 'Failed to update student' },

@@ -13,6 +13,8 @@ import {
   FiTrash2,
   FiUsers,
 } from 'react-icons/fi';
+import { PhoneInput } from '@/components/ui';
+import { guardianPhoneError } from '@/lib/guardian-phone';
 import { fetchWithAuth } from '@/lib/fetch-with-auth';
 import { getBatchEnrollmentAvailability } from '@/lib/program-enrollment-availability';
 import type { Family, ParentGuardian, PriceOption, Program, ProgramEnrollment, Student } from '@/types';
@@ -353,6 +355,16 @@ export function ReturningCustomerEnrollment({
     }));
   };
 
+  const savedGuardian = primaryGuardian(selectedFamily);
+  const useSavedPhone = familyMode === 'existing' && !guardian.updateFields.includes('phone');
+  const updateGuardianPhone = (phone: string, phoneCountryCode: string, apply = true) => {
+    setGuardian(current => {
+      const fields = current.updateFields.filter(field => field !== 'phone' && field !== 'phoneCountryCode');
+      if (familyMode === 'existing' && apply) fields.push('phone', 'phoneCountryCode');
+      return { ...current, phone, phoneCountryCode, updateFields: fields };
+    });
+  };
+
   const updateStudent = (key: string, field: keyof StudentDraft, value: string) => {
     setStudents((current) => current.map((student) => {
       if (student.key !== key) return student;
@@ -398,8 +410,14 @@ export function ReturningCustomerEnrollment({
   };
 
   const validateProfile = () => {
-    if (!guardian.firstName.trim() || !guardian.lastName.trim() || (!guardian.email.trim() && !guardian.phone.trim())) {
-      setMessage({ type: 'error', text: 'Enter the guardian name and at least one email or phone number.' });
+    if (!guardian.firstName.trim() || !guardian.lastName.trim()) {
+      setMessage({ type: 'error', text: 'Enter the guardian’s first and last names.' });
+      return false;
+    }
+    const contact = useSavedPhone ? savedGuardian : guardian;
+    const phoneIssue = guardianPhoneError(contact?.phone, contact?.phoneCountryCode);
+    if (phoneIssue) {
+      setMessage({ type: 'error', text: useSavedPhone ? 'Enter a valid phone number and apply it to the CMS guardian.' : phoneIssue });
       return false;
     }
     if (students.length === 0 || students.some((student) => !student.firstName.trim() || !student.lastName.trim())) {
@@ -646,9 +664,9 @@ export function ReturningCustomerEnrollment({
             <h3 className="font-bold text-slate-950">Primary guardian</h3>
             <p className="mt-1 text-sm text-slate-500">Review the current contact details. Editing an existing CMS field marks it for update.</p>
             <div className="mt-4 grid gap-3 md:grid-cols-2">
-              {(['firstName', 'lastName', 'email', 'phone'] as const).map((field) => (
+              {(['firstName', 'lastName', 'email'] as const).map((field) => (
                 <label key={field} className="block">
-                  <span className="mb-1 block text-xs font-bold uppercase text-slate-500">{{ firstName: 'First name', lastName: 'Last name', email: 'Email', phone: 'Phone' }[field]}</span>
+                  <span className="mb-1 block text-xs font-bold uppercase text-slate-500">{{ firstName: 'First name', lastName: 'Last name', email: 'Email' }[field]}</span>
                   <input type={field === 'email' ? 'email' : 'text'} value={guardian[field]} onChange={(event) => updateGuardianField(field, event.target.value)} className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm" />
                   {familyMode === 'existing' && String(primaryGuardian(selectedFamily)?.[field] || '') !== guardian[field] && (
                     <span className="mt-2 block text-xs text-slate-500">
@@ -670,6 +688,30 @@ export function ReturningCustomerEnrollment({
                   )}
                 </label>
               ))}
+              <div className="min-w-0">
+                <PhoneInput
+                  label="Guardian Phone"
+                  required
+                  value={guardian.phone}
+                  countryCode={guardian.phoneCountryCode}
+                  onChange={phone => updateGuardianPhone(phone, guardian.phoneCountryCode)}
+                  onCountryCodeChange={country => updateGuardianPhone(guardian.phone, country)}
+                />
+                {familyMode === 'existing' && (guardian.phone !== (savedGuardian?.phone || '') ||
+                  guardian.phoneCountryCode !== (savedGuardian?.phoneCountryCode || 'NG')) && (
+                  <label className="mt-2 block text-xs text-slate-500">
+                    Current CMS value: {savedGuardian?.phone || 'Not set'} {savedGuardian?.phoneCountryCode}
+                    <span className="mt-1 flex items-center gap-2 font-semibold text-blue-700">
+                      <input
+                        type="checkbox"
+                        checked={!useSavedPhone}
+                        onChange={event => updateGuardianPhone(guardian.phone, guardian.phoneCountryCode, event.target.checked)}
+                      />
+                      Apply this number and country to the CMS guardian
+                    </span>
+                  </label>
+                )}
+              </div>
             </div>
           </section>
 

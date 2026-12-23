@@ -385,7 +385,6 @@ export function StudentForm({
           onCountryCodeChange={setStudentPhoneCountry}
           onChange={(e) => setFormData({ ...formData, phone: e })}
           error={errors.phone}
-          placeholder="8012 3456 78"
           className="mt-3"
         />
 
@@ -437,7 +436,6 @@ export function StudentForm({
           onCountryCodeChange={setParentPhoneCountry}
           onChange={(e) => setFormData({ ...formData, parentPhone: e })}
           error={errors.parentPhone}
-          placeholder="8012 3456 78"
           required={true}
           className="mt-3"
         />

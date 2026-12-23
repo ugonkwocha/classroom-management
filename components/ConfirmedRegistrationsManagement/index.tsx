@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   FiCheckCircle,
@@ -30,6 +30,8 @@ import type {
   PriceType,
   Program,
 } from '@/types';
+import { PhoneInput } from '@/components/ui';
+import { guardianPhoneError, importFamilyMatches } from '@/lib/guardian-phone';
 import { ReturningCustomerEnrollment } from './ReturningCustomerEnrollment';
 
 type WorkspaceTab = 'import' | 'existing-family' | 'mappings' | 'history';
@@ -219,7 +221,8 @@ export function ConfirmedRegistrationsManagement({
   const [selectedRegistration, setSelectedRegistration] = useState<ExternalRegistration | null>(null);
   const [includedChildIndexes, setIncludedChildIndexes] = useState<number[]>([]);
   const [selectedFamilyId, setSelectedFamilyId] = useState('');
-  const [familyImportChoice, setFamilyImportChoice] = useState<'create' | 'existing'>('create');
+  const [importPhone, setImportPhone] = useState({ number: '', country: 'NG' });
+  const [familyImportChoice, setFamilyImportChoice] = useState<'create' | 'existing' | 'review'>('review');
   const [search, setSearch] = useState({ email: '', phone: '', submissionId: '', formId: '' });
   const [isBusy, setIsBusy] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -352,6 +355,15 @@ export function ConfirmedRegistrationsManagement({
     loadImports();
   }, [loadImports, loadMappings]);
 
+  const importMatches = useMemo(() => selectedRegistration
+    ? importFamilyMatches(selectedRegistration.matchingFamilies || [], families, importPhone.number, importPhone.country)
+    : [], [selectedRegistration, families, importPhone]);
+  const updateImportPhone = (change: Partial<typeof importPhone>) => {
+    setImportPhone(current => ({ ...current, ...change }));
+    setFamilyImportChoice('review');
+    setSelectedFamilyId('');
+  };
+
   const matchingMapping = selectedRegistration
     ? mappings.find((mapping) => mapping.formId === selectedRegistration.sourceFormId && mapping.isActive)
     : null;
@@ -425,8 +437,14 @@ export function ConfirmedRegistrationsManagement({
         throw new Error('Select at least one child covered by this payment.');
       }
 
-      const hasMatchingFamilies = Boolean(selectedRegistration.matchingFamilies?.length);
-      if (hasMatchingFamilies && familyImportChoice === 'existing' && !selectedFamilyId) {
+      if (familyImportChoice === 'review' && importMatches.length) {
+        throw new Error('Review the matching family and choose whether to attach this registration or create a new family.');
+      }
+      if (familyImportChoice !== 'existing') {
+        const phoneIssue = guardianPhoneError(importPhone.number, importPhone.country);
+        if (phoneIssue) throw new Error(phoneIssue);
+      }
+      if (familyImportChoice === 'existing' && !importMatches.some(family => family.id === selectedFamilyId)) {
         throw new Error('Choose the existing family to attach this paid registration to.');
       }
 
@@ -442,6 +460,10 @@ export function ConfirmedRegistrationsManagement({
         method: 'POST',
         body: JSON.stringify({
           ...selectedRegistration,
+          ...(familyImportChoice !== 'existing' ? {
+            parentPhone: importPhone.number.trim(),
+            parentPhoneCountryCode: importPhone.country,
+          } : {}),
           familyId: familyImportChoice === 'existing' ? selectedFamilyId || undefined : undefined,
           forceCreateFamily: familyImportChoice === 'create',
           confirmedAmount,
@@ -752,9 +774,10 @@ export function ConfirmedRegistrationsManagement({
                   type="button"
                   onClick={() => {
                     setSelectedRegistration(result);
+                    setImportPhone({ number: result.parentPhone || '', country: result.parentPhoneCountryCode || 'NG' });
                     setIncludedChildIndexes(result.children.map((_, index) => index));
                     setSelectedFamilyId('');
-                    setFamilyImportChoice('create');
+                    setFamilyImportChoice('review');
                     setImportForm((current) => ({
                       ...current,
                       confirmedAmount: result.expectedAmount || current.confirmedAmount || 0,
@@ -791,7 +814,7 @@ export function ConfirmedRegistrationsManagement({
                     <p className="mt-1 text-lg font-bold text-slate-950">{selectedRegistration.parentFirstName} {selectedRegistration.parentLastName}</p>
                     <p className="text-sm text-slate-500">{selectedRegistration.parentEmail || selectedRegistration.parentPhone}</p>
                   </div>
-                  {selectedRegistration.matchingFamilies && selectedRegistration.matchingFamilies.length > 0 && (
+                  {importMatches.length > 0 && (
                     <div>
                       <label className="mb-2 block text-sm font-bold text-slate-700">Family handling</label>
                       <div className="grid gap-3">
@@ -821,14 +844,24 @@ export function ConfirmedRegistrationsManagement({
                         {familyImportChoice === 'existing' && (
                           <select value={selectedFamilyId} onChange={(event) => setSelectedFamilyId(event.target.value)} className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm">
                             <option value="">Choose matching family</option>
-                            {selectedRegistration.matchingFamilies.map((family) => <option key={family.id} value={family.id}>{family.displayName}</option>)}
+                            {importMatches.map((family) => <option key={family.id} value={family.id}>{family.displayName}</option>)}
                           </select>
                         )}
                       </div>
                       <p className="mt-2 text-xs leading-5 text-slate-500">
-                        A match means this parent email or phone already exists in the CMS. Choose deliberately to avoid accidental duplicate families.
+                        The original contact details or the entered phone number match an existing family. Check the family before importing.
                       </p>
                     </div>
+                  )}
+                  {familyImportChoice !== 'existing' && (
+                    <PhoneInput
+                      label="Guardian Phone"
+                      required
+                      value={importPhone.number}
+                      countryCode={importPhone.country}
+                      onChange={number => updateImportPhone({ number })}
+                      onCountryCodeChange={country => updateImportPhone({ country })}
+                    />
                   )}
                   <div className="rounded-2xl border border-slate-200">
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50 px-4 py-3">

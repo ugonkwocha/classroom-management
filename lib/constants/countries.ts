@@ -31,7 +31,7 @@ export const COUNTRY_CODES: Record<string, CountryCode> = {
     pattern: /^(?:\+1)?[2-9]\d{2}[2-9]\d{2}\d{4}$/,
     minLength: 10,
     maxLength: 12,
-    example: '+1 (555) 123-4567',
+    example: '+1 (202) 555-0123',
   },
   GB: {
     name: 'United Kingdom',
@@ -200,7 +200,7 @@ export const COUNTRY_CODES: Record<string, CountryCode> = {
  * Get country code object by country code
  */
 export function getCountry(countryCode: string): CountryCode | undefined {
-  return COUNTRY_CODES[countryCode.toUpperCase()];
+  return typeof countryCode === 'string' ? COUNTRY_CODES[countryCode.toUpperCase()] : undefined;
 }
 
 /**
@@ -212,11 +212,17 @@ export function validatePhoneNumber(phoneNumber: string, countryCode: string): {
     return { valid: false, message: 'Invalid country code' };
   }
 
-  const cleanedNumber = phoneNumber.replace(/\s/g, '');
+  // Ignore common display punctuation, but never turn letters into a valid number.
+  let cleanedNumber = phoneNumber.replace(/[\s().-]/g, '');
+  if (!/^\+?\d+$/.test(cleanedNumber)) {
+    return { valid: false, message: 'Enter a phone number using digits and an optional leading +.' };
+  }
+  const digitCount = cleanedNumber.replace(/^\+/, '').length;
+  if (digitCount > 15) return { valid: false, message: 'Phone number must not exceed 15 digits' };
 
-  // If country doesn't have strict validation, just check it's not empty
+  // Use a basic length check where no national pattern is configured.
   if (!country.pattern) {
-    if (cleanedNumber.length < 7) {
+    if (digitCount < 7) {
       return {
         valid: false,
         message: 'Phone number must be at least 7 digits'
@@ -225,19 +231,9 @@ export function validatePhoneNumber(phoneNumber: string, countryCode: string): {
     return { valid: true, message: '' };
   }
 
-  // For countries with validation rules
-  if (country.minLength && cleanedNumber.length < country.minLength) {
-    return {
-      valid: false,
-      message: `Phone number must be at least ${country.minLength} digits`
-    };
-  }
-
-  if (country.maxLength && cleanedNumber.length > country.maxLength) {
-    return {
-      valid: false,
-      message: `Phone number must not exceed ${country.maxLength} digits`
-    };
+  // Some registration forms supply the international prefix without the plus.
+  if (!country.pattern.test(cleanedNumber) && cleanedNumber.startsWith(country.code.slice(1))) {
+    cleanedNumber = '+' + cleanedNumber;
   }
 
   if (!country.pattern.test(cleanedNumber)) {

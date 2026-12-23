@@ -1,3 +1,4 @@
+import { GuardianPhoneError } from '@/lib/guardian-phone';
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getActiveSessionUser } from '@/lib/auth';
@@ -378,6 +379,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ import: updatedImport, duplicate: false }, { status: 201 });
   } catch (error) {
+    if (error instanceof GuardianPhoneError) return NextResponse.json({ error: error.message }, { status: 400 });
     if (error instanceof DuplicatePaymentError) {
       return NextResponse.json(
         {

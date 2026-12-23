@@ -1,3 +1,4 @@
+import { GuardianPhoneError } from '@/lib/guardian-phone';
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getActiveSessionUser } from '@/lib/auth';
@@ -58,6 +59,7 @@ export async function PUT(
     );
     return NextResponse.json(family);
   } catch (error) {
+    if (error instanceof GuardianPhoneError) return NextResponse.json({ error: error.message }, { status: 400 });
     if (error instanceof FamilyEditError) return NextResponse.json({ error: error.message }, { status: error.status });
     if (error instanceof SyntaxError) return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
     if (error instanceof Error && 'code' in error && ['P2034', 'P2025'].includes(String(error.code))) {

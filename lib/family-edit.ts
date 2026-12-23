@@ -1,6 +1,7 @@
 import type { ParentGuardian, Prisma } from '@prisma/client';
 import { GuardianRelationship } from '@prisma/client';
-import { familyInclude, normalizeGuardianInput, primaryGuardianLegacyData } from './family-server';
+import { familyInclude, guardianForSave, normalizeGuardianInput, primaryGuardianLegacyData } from './family-server';
+import { requireGuardianPhone } from './guardian-phone';
 import { normalizeEmail } from './family-utils';
 
 export class FamilyEditError extends Error {
@@ -34,13 +35,11 @@ export function guardianChanges(current: ParentGuardian, input: unknown) {
   if (!next.firstName || !next.lastName || !Object.values(GuardianRelationship).includes(next.relationship)) {
     throw new FamilyEditError('Enter the guardian’s name and relationship');
   }
-  const data = normalizeGuardianInput(next);
+  const data = guardianForSave(next);
   if (data.email && !/^[^\s@]+@[^\s@]+$/.test(data.email)) throw new FamilyEditError('Enter a valid email');
-  if (data.phone && !data.phoneNormalized) throw new FamilyEditError('Enter a valid phone number');
   const previous = normalizeGuardianInput(current);
   const contactChanged = data.emailNormalized !== previous.emailNormalized ||
     data.phoneNormalized !== previous.phoneNormalized || data.phoneCountryCode !== previous.phoneCountryCode;
-  if (contactChanged && !data.email && !data.phone) throw new FamilyEditError('Keep an email address or phone number');
   return { ...data, needsReview: current.needsReview || contactChanged };
 }
 
@@ -104,6 +103,7 @@ export async function editFamily(tx: Prisma.TransactionClient, id: string, input
     if (!current.isActive || !current.needsReview || reviewed.updatedAt !== current.updatedAt.toISOString()) {
       throw new FamilyEditError('Reload and check the current guardian details', 409);
     }
+    requireGuardianPhone(current);
     if (current.user && (!current.user.isActive || normalizeEmail(current.user.email) !== normalizeEmail(current.email))) {
       throw new FamilyEditError('The linked account does not match. Resolve the account link before approval.', 409);
     }
@@ -116,6 +116,7 @@ export async function editFamily(tx: Prisma.TransactionClient, id: string, input
   if ('primaryGuardianId' in body) {
     const primary = find(body.primaryGuardianId);
     if (!primary.isActive || primary.needsReview) throw new FamilyEditError('Choose an active, reviewed guardian', 409);
+    requireGuardianPhone(primary);
     await tx.parentGuardian.updateMany({ where: { familyId: id, isPrimary: true }, data: { isPrimary: false } });
     await tx.parentGuardian.update({ where: { id: primary.id, familyId: id }, data: { isPrimary: true } });
     await tx.student.updateMany({ where: { familyId: id }, data: primaryGuardianLegacyData(primary) });

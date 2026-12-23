@@ -27,12 +27,12 @@ async function seed() {
       id: 'demo-family-' + i, displayName: 'Fictional family ' + i,
       guardians: { create: {
         id: 'demo-guardian-' + i, firstName: 'Guardian', lastName: String(i), isPrimary: true,
-        phone: '000111000', phoneNormalized: '000111000', phoneCountryCode: 'NG',
+        phone: '08000000009', phoneNormalized: '08000000009', phoneCountryCode: 'NG',
         userId: i === 1 ? owner.id : null, email: i === 1 ? owner.email : null, needsReview: i === 2,
       } },
       students: { create: {
         id: 'demo-child-' + i, firstName: 'Child', lastName: String(i),
-        parentPhone: '000111000', parentPhoneCountryCode: 'NG',
+        parentPhone: '08000000009', parentPhoneCountryCode: 'NG',
       } },
     } });
   }

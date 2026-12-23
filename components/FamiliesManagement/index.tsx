@@ -8,6 +8,7 @@ import { useFamilies, useStudents } from '@/lib/hooks';
 import { useAuth } from '@/lib/hooks/useAuth';
 import { fetchWithAuth } from '@/lib/fetch-with-auth';
 import { PERMISSIONS } from '@/lib/permissions';
+import { guardianPhoneError } from '@/lib/guardian-phone';
 import { formatGuardianName } from '@/lib/family-utils';
 import { Button, Input, Modal, PhoneInput, Select } from '@/components/ui';
 import { StudentForm } from '@/components/StudentManagement/StudentForm';
@@ -423,7 +424,7 @@ export function FamiliesManagement() {
                     </td>
                     <td className="px-5 py-4 align-middle text-slate-600">
                       <p className="break-words">{primary?.email || 'No email'}</p>
-                      <p className="mt-1 text-xs text-slate-500">{primary?.phone || 'No phone'}</p>
+                      <p className="mt-1 text-xs text-slate-500">{primary?.phone || 'Phone required'}</p>
                     </td>
                     <td className="px-5 py-4 align-middle">
                       <span className="inline-flex min-w-[5.75rem] items-center justify-center whitespace-nowrap rounded-full border border-blue-100 bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700">
@@ -496,6 +497,7 @@ export function FamiliesManagement() {
           />
           <PhoneInput
             label="Guardian Phone"
+            required
             value={formData.phone}
             countryCode={formData.phoneCountryCode}
             onCountryCodeChange={(phoneCountryCode) => setFormData({ ...formData, phoneCountryCode })}
@@ -564,6 +566,7 @@ export function FamiliesManagement() {
                   />
                   <PhoneInput
                     label="Guardian Phone"
+                    required
                     value={editFormData.phone}
                     countryCode={editFormData.phoneCountryCode}
                     onCountryCodeChange={(phoneCountryCode) => setEditFormData({ ...editFormData, phoneCountryCode })}
@@ -618,39 +621,45 @@ export function FamiliesManagement() {
               <section>
                 <h3 className="mb-3 text-sm font-bold uppercase tracking-wide text-slate-400">Guardians</h3>
                 <div className="grid gap-3 md:grid-cols-2">
-                  {selectedFamily.guardians.map((guardian) => (
-                    <div key={guardian.id} className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <p className="font-bold text-slate-950">{formatGuardianName(guardian.firstName, guardian.lastName)}</p>
-                          <p className="mt-1 text-xs font-bold uppercase tracking-wide text-slate-400">{guardian.relationship}</p>
+                  {selectedFamily.guardians.map((guardian) => {
+                    const phoneIssue = guardianPhoneError(guardian.phone, guardian.phoneCountryCode);
+                    return (
+                      <div key={guardian.id} className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <p className="font-bold text-slate-950">{formatGuardianName(guardian.firstName, guardian.lastName)}</p>
+                            <p className="mt-1 text-xs font-bold uppercase tracking-wide text-slate-400">{guardian.relationship}</p>
+                          </div>
+                          {guardian.isPrimary && (
+                            <span className="rounded-full bg-blue-600 px-3 py-1 text-xs font-bold text-white">Primary</span>
+                          )}
                         </div>
-                        {guardian.isPrimary && (
-                          <span className="rounded-full bg-blue-600 px-3 py-1 text-xs font-bold text-white">Primary</span>
+                        <div className="mt-4 space-y-2 text-sm text-slate-600">
+                          <p className="flex items-center gap-2"><FiMail className="h-4 w-4" /> {guardian.email || 'No email'}</p>
+                          <p className="flex items-center gap-2"><FiPhone className="h-4 w-4" /> {guardian.phone || 'Phone required'}</p>
+                        </div>
+                        {phoneIssue && (
+                          <p className="mt-2 text-xs font-semibold text-amber-800">Edit this guardian to add a valid phone number before verification or selection as primary.</p>
+                        )}
+                        {guardian.needsReview && (
+                          <p className="mt-3 rounded-xl border border-amber-100 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-700">
+                            Pending review · parent access paused
+                          </p>
+                        )}
+                        {!selectedFamily.isArchived && (
+                          <div className="mt-3 flex flex-wrap gap-3 text-sm font-semibold text-blue-800">
+                            {canEdit && <button type="button" onClick={() => openEditFamily(selectedFamily, guardian)}>Edit guardian</button>}
+                            {canReview && !phoneIssue && guardian.isActive && guardian.needsReview && (
+                              <button type="button" onClick={() => confirmGuardianAction(guardian, true)}>Verify guardian</button>
+                            )}
+                            {canReview && !phoneIssue && guardian.isActive && !guardian.needsReview && !guardian.isPrimary && (
+                              <button type="button" onClick={() => confirmGuardianAction(guardian, false)}>Make primary</button>
+                            )}
+                          </div>
                         )}
                       </div>
-                      <div className="mt-4 space-y-2 text-sm text-slate-600">
-                        <p className="flex items-center gap-2"><FiMail className="h-4 w-4" /> {guardian.email || 'No email'}</p>
-                        <p className="flex items-center gap-2"><FiPhone className="h-4 w-4" /> {guardian.phone || 'No phone'}</p>
-                      </div>
-                      {guardian.needsReview && (
-                        <p className="mt-3 rounded-xl border border-amber-100 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-700">
-                          Pending review · parent access paused
-                        </p>
-                      )}
-                      {!selectedFamily.isArchived && (
-                        <div className="mt-3 flex flex-wrap gap-3 text-sm font-semibold text-blue-800">
-                          {canEdit && <button type="button" onClick={() => openEditFamily(selectedFamily, guardian)}>Edit guardian</button>}
-                          {canReview && guardian.isActive && guardian.needsReview && (
-                            <button type="button" onClick={() => confirmGuardianAction(guardian, true)}>Verify guardian</button>
-                          )}
-                          {canReview && guardian.isActive && !guardian.needsReview && !guardian.isPrimary && (
-                            <button type="button" onClick={() => confirmGuardianAction(guardian, false)}>Make primary</button>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </section>
 

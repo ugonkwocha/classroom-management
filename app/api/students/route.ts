@@ -1,3 +1,4 @@
+import { GuardianPhoneError } from '@/lib/guardian-phone';
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getActiveSessionUser } from '@/lib/auth';
@@ -181,6 +182,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(student, { status: 201 });
   } catch (error) {
+    if (error instanceof GuardianPhoneError) return NextResponse.json({ error: error.message }, { status: 400 });
     console.error('Error creating student:', error);
     const errorMessage = error instanceof Error ? error.message : String(error);
     return NextResponse.json(

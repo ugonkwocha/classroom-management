@@ -5,7 +5,8 @@ import { getActiveSessionUser } from '@/lib/auth';
 import { checkPermission, PERMISSIONS } from '@/lib/permissions';
 import { normalizeEmail, normalizePhone, buildFamilyDisplayName } from '@/lib/family-utils';
 import { editGuardian } from '@/lib/family-edit';
-import { normalizeGuardianInput, primaryGuardianLegacyData } from '@/lib/family-server';
+import { guardianForSave, primaryGuardianLegacyData } from '@/lib/family-server';
+import { requireGuardianPhone } from '@/lib/guardian-phone';
 import { ensureConfirmedEnrollment, requireText, toOptionalText } from '@/lib/paid-registration-utils';
 import { syncPaidCustomerToCrm } from '@/lib/fluent-crm-sync';
 import { sendPaidEnrollmentConfirmation } from '@/lib/paid-enrollment-confirmation';
@@ -171,10 +172,11 @@ export async function POST(request: NextRequest) {
             ...Object.fromEntries(changedGuardianFields.map(field => [field, guardian[field as keyof GuardianInput]])),
           });
         }
+        requireGuardianPhone(primaryGuardian);
       } else {
-        const guardianData = normalizeGuardianInput({ ...guardian, isPrimary: true, isActive: true });
-        if (!guardianData.firstName || !guardianData.lastName || (!guardianData.email && !guardianData.phone)) {
-          throw new Error('Parent first name, last name, and an email or phone are required');
+        const guardianData = guardianForSave({ ...guardian, isPrimary: true, isActive: true });
+        if (!guardianData.firstName || !guardianData.lastName) {
+          throw new Error('Parent first and last names are required');
         }
         const contactMatch = await tx.family.findFirst({
           where: {

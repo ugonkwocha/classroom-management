@@ -1,8 +1,9 @@
+import { GuardianPhoneError } from '@/lib/guardian-phone';
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getActiveSessionUser } from '@/lib/auth';
 import { checkPermission, PERMISSIONS } from '@/lib/permissions';
-import { emptyFamilyFilter, familyInclude, normalizeGuardianInput, primaryGuardianLegacyData } from '@/lib/family-server';
+import { emptyFamilyFilter, familyInclude, guardianForSave, primaryGuardianLegacyData } from '@/lib/family-server';
 import { normalizeEmail, normalizePhone } from '@/lib/family-utils';
 
 export async function GET(request: NextRequest) {
@@ -109,7 +110,7 @@ export async function POST(request: NextRequest) {
 
   try {
     const data = await request.json();
-    const guardians = (data.guardians || []).map(normalizeGuardianInput);
+    const guardians = (data.guardians || []).map(guardianForSave);
 
     if (guardians.length === 0) {
       return NextResponse.json(
@@ -160,6 +161,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(family, { status: 201 });
   } catch (error) {
+    if (error instanceof GuardianPhoneError) return NextResponse.json({ error: error.message }, { status: 400 });
     console.error('Error creating family:', error);
     return NextResponse.json(
       { error: error instanceof Error ? error.message : 'Failed to create family' },

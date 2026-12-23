@@ -1,3 +1,4 @@
+import { GuardianPhoneError, requirePrimaryGuardianPhone } from '@/lib/guardian-phone';
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getActiveSessionUser } from '@/lib/auth';
@@ -47,6 +48,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       });
 
       if (!family || family.isArchived) throw new Error('Select an active family');
+      requirePrimaryGuardianPhone(family.guardians);
       const records = [];
 
       for (const child of children) {
@@ -121,6 +123,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     return NextResponse.json({ records, crmResult }, { status: 201 });
   } catch (error) {
+    if (error instanceof GuardianPhoneError) return NextResponse.json({ error: error.message }, { status: 400 });
     return NextResponse.json(
       { error: error instanceof Error ? error.message : 'Failed to add paid enrollment' },
       { status: 500 }
