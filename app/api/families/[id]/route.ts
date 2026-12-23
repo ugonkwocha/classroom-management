@@ -54,7 +54,7 @@ export async function PUT(
     const body = await request.json();
     const canReview = sessionUser.role === 'ADMIN' || sessionUser.role === 'SUPERADMIN';
     const family = await prisma.$transaction(
-      tx => editFamily(tx, id, body, canReview),
+      tx => editFamily(tx, id, body, canReview, sessionUser.userId),
       { isolationLevel: 'Serializable' }
     );
     return NextResponse.json(family);

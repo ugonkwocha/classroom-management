@@ -11,6 +11,52 @@ const path = require('node:path');
 
 const db = new PrismaClient();
 
+async function parentPreferences(browser, base, guardianId) {
+  const password = await require('bcryptjs').hash(process.env.DRILL_PASSWORD, 10);
+  await db.user.update({ where: { id: 'demo-parent' }, data: { password } });
+  const page = await browser.newPage({ viewport: { width: 390, height: 850 } });
+  page.setDefaultTimeout(10000);
+  await page.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
+  await page.goto(base + '/login');
+  await page.locator('input[type=email]').fill('demo@example.invalid');
+  await page.locator('input[type=password]').fill(process.env.DRILL_PASSWORD);
+  await page.locator('button[type=submit]').click();
+  const open = () => page.getByRole('button', { name: 'Manage WhatsApp' }).click();
+  const same = page.getByRole('checkbox', { name: /Use my phone number/ });
+  const consent = page.getByRole('checkbox', { name: /I agree to receive WhatsApp/ });
+  const number = page.getByRole('textbox', { name: 'WhatsApp number', exact: true });
+  const save = async optedIn => {
+    await page.getByRole('button', { name: 'Save WhatsApp preferences' }).click();
+    await page.getByText(optedIn ? 'Consent saved for when WhatsApp updates launch.' : 'Saved. You have not opted in to WhatsApp updates.').waitFor();
+    await page.reload();
+    await open();
+    assert.equal(await consent.isChecked(), optedIn);
+  };
+  await open();
+  assert.equal(await same.isChecked(), true);
+  assert.equal(await consent.isChecked(), false);
+  await consent.check();
+  await save(true);
+  await same.uncheck();
+  assert.equal(await consent.isChecked(), false);
+  assert.equal(await consent.isDisabled(), true);
+  await page.getByRole('combobox', { name: 'WhatsApp number country' }).selectOption('CA');
+  await number.fill('4165550100');
+  assert.equal(await consent.isChecked(), false);
+  await consent.check();
+  await save(true);
+  assert.equal(await number.inputValue(), '+14165550100');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  await consent.uncheck();
+  await save(false);
+  const row = await db.guardianWhatsAppPreference.findUniqueOrThrow({ where: { guardianId } });
+  assert.equal(row.consentedAt, null);
+  assert.equal(row.recordedById, 'demo-parent');
+  assert.equal(row.number, '+14165550100');
+  await page.close();
+  console.log('PASS  Mobile parent chose the linked phone, changed to a separate number and withdrew consent across reloads');
+}
+
 async function smoke() {
   const url = new URL(process.env.DATABASE_URL);
   assert.ok(url.hostname === '127.0.0.1' && url.pathname === '/academy_restored' && url.username === 'academy_drill');
@@ -51,6 +97,9 @@ async function smoke() {
       assert.equal(before[0].firstName, 'Corrected');
       assert.equal(before[0].userId, 'demo-parent');
       assert.equal(before[1].needsReview, true);
+      const saved = await db.guardianWhatsAppPreference.findUniqueOrThrow({ where: { guardianId: before[0].id } });
+      assert.equal(saved.number, '+14165550100');
+      assert.equal(saved.consentedAt, null);
       console.log('PASS  Fresh web process displayed the saved household after restart');
       return;
     }
@@ -90,7 +139,26 @@ async function smoke() {
     assert.equal(await phone.evaluate(input => input.validity.valid), false);
     await phone.fill('+1 (416) 555-0100');
     assert.equal(await phone.evaluate(input => input.validity.valid), true);
+    const same = page.getByRole('checkbox', { name: /guardian’s phone number is also/ });
+    const permission = page.getByRole('checkbox', { name: /guardian has agreed/ });
+    const alternate = form.getByRole('textbox', { name: 'WhatsApp number', exact: true });
+    assert.equal(await same.isChecked(), false);
+    assert.equal(await permission.isChecked(), false);
+    assert.equal(await permission.isDisabled(), true);
+    await alternate.fill('123');
+    assert.equal(await alternate.evaluate(input => input.validity.valid), false);
+    await same.check();
+    assert.equal(await alternate.count(), 0);
+    assert.equal(await permission.isChecked(), false);
+    await permission.check();
+    await phone.fill('4165550101');
+    assert.equal(await permission.isChecked(), false);
+    await same.uncheck();
+    await alternate.fill('8000000009');
+    assert.equal(await alternate.evaluate(input => input.validity.valid), true);
+    assert.equal(await permission.isEnabled(), true);
     await form.getByRole('button', { name: 'Cancel' }).click();
+    console.log('PASS  Optional WhatsApp number and separate permission follow the selected destination');
     console.log('PASS  Adding a family requires a phone even with an email and checks the selected country');
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 850 });
@@ -116,6 +184,8 @@ async function smoke() {
     await phone.press('Tab');
     assert.equal(await phone.evaluate(input => input.validity.valid), true);
     console.log('PASS  Clearing the guardian phone on mobile leaves the guardian unchanged');
+    await same.check();
+    assert.equal(await permission.isChecked(), false);
     await page.getByLabel('Guardian First Name', { exact: true }).fill('Corrected');
     const response = page.waitForResponse(r => r.request().method() === 'PUT' && r.url().endsWith('/api/families/demo-family-1'));
     await page.getByRole('button', { name: 'Save Changes' }).click();
@@ -128,7 +198,12 @@ async function smoke() {
     await page.getByRole('row').filter({ hasText: 'Verified demo 390' }).getByText('+234 800 000 0009', { exact: true }).waitFor({ state: 'attached' });
     assert.equal(after[0].userId, before[0].userId);
     assert.deepEqual(after[1], before[1]);
+    const preference = await db.guardianWhatsAppPreference.findUniqueOrThrow({ where: { guardianId: after[0].id } });
+    assert.equal(preference.sameAsPhone, true);
+    assert.equal(preference.consentedAt, null);
+    assert.equal(preference.number, '+2348000000009');
     console.log('PASS  Editing a guardian by ID keeps the other record intact');
+    await parentPreferences(browser, base, after[0].id);
   } finally {
     await browser?.close();
     if (app.exitCode === null) {

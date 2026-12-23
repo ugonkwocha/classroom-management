@@ -2,6 +2,7 @@ import type { ParentGuardian, Prisma } from '@prisma/client';
 import { GuardianRelationship } from '@prisma/client';
 import { familyInclude, guardianForSave, normalizeGuardianInput, primaryGuardianLegacyData } from './family-server';
 import { requireGuardianPhone } from './guardian-phone';
+import { whatsappChange } from './whatsapp';
 import { normalizeEmail } from './family-utils';
 
 export class FamilyEditError extends Error {
@@ -22,7 +23,7 @@ export function guardianChanges(current: ParentGuardian, input: unknown) {
     throw new FamilyEditError('This guardian has changed. Reload the family before saving.', 409);
   }
   for (const key of Object.keys(patch)) {
-    if (!['id', 'updatedAt', ...editable].includes(key)) throw new FamilyEditError('Only guardian profile fields can be edited here');
+    if (!['id', 'updatedAt', 'whatsapp', ...editable].includes(key)) throw new FamilyEditError('Only guardian profile fields can be edited here');
   }
   const fields: Record<string, string | null> = {};
   for (const key of editable) {
@@ -44,23 +45,38 @@ export function guardianChanges(current: ParentGuardian, input: unknown) {
 }
 
 // Only mutate the selected row. Concurrent moves, edits and reviews must not overwrite each other.
-export async function editGuardian(tx: Prisma.TransactionClient, current: ParentGuardian, input: unknown) {
+export async function editGuardian(tx: Prisma.TransactionClient, current: ParentGuardian, input: unknown, recordedById: string) {
+  const patch = record(input);
+  if ('whatsapp' in patch && !patch.updatedAt) throw new FamilyEditError('Reload the guardian before updating WhatsApp.', 409);
   const data = guardianChanges(current, input);
+  const profileEdited = editable.some(key => key in patch);
+  const saved = 'whatsapp' in patch || 'phone' in patch || 'phoneCountryCode' in patch
+    ? await tx.guardianWhatsAppPreference.findUnique({ where: { guardianId: current.id } })
+    : null;
+  const preference = whatsappChange(patch.whatsapp, data, saved, recordedById, 'STAFF');
+  if (!profileEdited && !preference) return current;
   const result = await tx.parentGuardian.updateMany({
     where: { id: current.id, familyId: current.familyId, updatedAt: current.updatedAt },
-    data,
+    data: profileEdited ? data : { updatedAt: new Date() },
   });
   if (result.count !== 1) throw new FamilyEditError('Guardian changed. Reload the family.', 409);
-  if (current.isPrimary && current.isActive) {
+  if (preference) {
+    await tx.guardianWhatsAppPreference.upsert({
+      where: { guardianId: current.id },
+      create: { guardianId: current.id, ...preference },
+      update: preference,
+    });
+  }
+  if (current.isPrimary && current.isActive && profileEdited) {
     await tx.student.updateMany({
       where: { familyId: current.familyId },
       data: primaryGuardianLegacyData(data),
     });
   }
-  return { ...current, ...data };
+  return profileEdited ? { ...current, ...data } : current;
 }
 
-export async function editFamily(tx: Prisma.TransactionClient, id: string, input: unknown, canReview: boolean) {
+export async function editFamily(tx: Prisma.TransactionClient, id: string, input: unknown, canReview: boolean, recordedById: string) {
   const body = record(input);
   const allowed = ['displayName', 'guardians', 'primaryGuardianId', 'verifiedGuardian', 'isArchived'];
   if (!Object.keys(body).length || Object.keys(body).some(key => !allowed.includes(key))) {
@@ -94,7 +110,7 @@ export async function editFamily(tx: Prisma.TransactionClient, id: string, input
       const current = find(record(patch).id);
       if (seen.has(current.id)) throw new FamilyEditError('Duplicate guardian');
       seen.add(current.id);
-      await editGuardian(tx, current, patch);
+      await editGuardian(tx, current, patch, recordedById);
     }
   }
   if ('verifiedGuardian' in body) {

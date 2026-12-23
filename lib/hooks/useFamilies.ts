@@ -5,6 +5,7 @@ import { Family } from '@/types';
 import { fetchWithAuth } from '@/lib/fetch-with-auth';
 
 type GuardianPayload = {
+  whatsapp?: import('@/lib/whatsapp').WhatsAppDraft;
   id?: string;
   firstName: string;
   lastName: string;

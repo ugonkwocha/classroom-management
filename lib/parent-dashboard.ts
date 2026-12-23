@@ -1,3 +1,4 @@
+import { whatsappSelect } from './whatsapp';
 import prisma from '@/lib/prisma';
 import { AccessDeniedError, requireAnyRole } from '@/lib/access-control';
 
@@ -38,6 +39,10 @@ export async function getParentDashboard(
     },
     select: {
       id: true,
+      phone: true,
+      phoneCountryCode: true,
+      updatedAt: true,
+      whatsapp: { select: whatsappSelect },
       firstName: true,
       lastName: true,
       relationship: true,
@@ -249,6 +254,15 @@ export function buildParentDashboardViewModel(guardianProfiles: any[]) {
   const enrollments = children.flatMap((child) => child.enrollments);
 
   return {
+    // Only the signed-in account's own profiles, never the family roster's contacts.
+    notificationContacts: guardianProfiles.map(profile => ({
+      id: profile.id,
+      familyName: profile.family.displayName,
+      phone: profile.phone,
+      phoneCountryCode: profile.phoneCountryCode,
+      updatedAt: iso(profile.updatedAt),
+      whatsapp: profile.whatsapp || null,
+    })),
     guardian: {
       firstName: guardianProfiles[0].firstName,
       lastName: guardianProfiles[0].lastName,

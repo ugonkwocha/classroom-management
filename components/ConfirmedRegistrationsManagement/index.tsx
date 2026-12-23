@@ -1,5 +1,8 @@
 'use client';
 
+import { WhatsAppFields } from '@/components/WhatsAppFields';
+import { whatsappDraft, whatsappError, whatsappPayload } from '@/lib/whatsapp';
+
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -222,6 +225,8 @@ export function ConfirmedRegistrationsManagement({
   const [includedChildIndexes, setIncludedChildIndexes] = useState<number[]>([]);
   const [selectedFamilyId, setSelectedFamilyId] = useState('');
   const [importPhone, setImportPhone] = useState({ number: '', country: 'NG' });
+  const [whatsapp, setWhatsApp] = useState(() => whatsappDraft());
+  const importContact = { phone: importPhone.number, phoneCountryCode: importPhone.country };
   const [familyImportChoice, setFamilyImportChoice] = useState<'create' | 'existing' | 'review'>('review');
   const [search, setSearch] = useState({ email: '', phone: '', submissionId: '', formId: '' });
   const [isBusy, setIsBusy] = useState(false);
@@ -443,6 +448,8 @@ export function ConfirmedRegistrationsManagement({
       if (familyImportChoice !== 'existing') {
         const phoneIssue = guardianPhoneError(importPhone.number, importPhone.country);
         if (phoneIssue) throw new Error(phoneIssue);
+        const issue = whatsappError(whatsapp, importContact);
+        if (issue) throw new Error(issue);
       }
       if (familyImportChoice === 'existing' && !importMatches.some(family => family.id === selectedFamilyId)) {
         throw new Error('Choose the existing family to attach this paid registration to.');
@@ -462,6 +469,7 @@ export function ConfirmedRegistrationsManagement({
           ...selectedRegistration,
           ...(familyImportChoice !== 'existing' ? {
             parentPhone: importPhone.number.trim(),
+            parentWhatsApp: whatsappPayload(whatsapp, importContact),
             parentPhoneCountryCode: importPhone.country,
           } : {}),
           familyId: familyImportChoice === 'existing' ? selectedFamilyId || undefined : undefined,
@@ -774,6 +782,7 @@ export function ConfirmedRegistrationsManagement({
                   type="button"
                   onClick={() => {
                     setSelectedRegistration(result);
+                    setWhatsApp(whatsappDraft(undefined, result.parentPhoneCountryCode || 'NG'));
                     setImportPhone({ number: result.parentPhone || '', country: result.parentPhoneCountryCode || 'NG' });
                     setIncludedChildIndexes(result.children.map((_, index) => index));
                     setSelectedFamilyId('');
@@ -862,6 +871,11 @@ export function ConfirmedRegistrationsManagement({
                       onChange={number => updateImportPhone({ number })}
                       onCountryCodeChange={country => updateImportPhone({ country })}
                     />
+                  )}
+                  {familyImportChoice !== 'existing' ? (
+                    <WhatsAppFields value={whatsapp} onChange={setWhatsApp} contact={importContact} />
+                  ) : (
+                    <p className="text-sm text-slate-600">This import keeps the saved WhatsApp preferences. Edit the guardian in Families to change them.</p>
                   )}
                   <div className="rounded-2xl border border-slate-200">
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50 px-4 py-3">

@@ -1,3 +1,4 @@
+import { whatsappChange, whatsappSelect } from './whatsapp';
 import prisma from '@/lib/prisma';
 import { requireGuardianPhone, requirePrimaryGuardianPhone } from './guardian-phone';
 import { phoneKey } from './phone-number';
@@ -27,6 +28,7 @@ export const emptyFamilyFilter = {
 
 export const familyInclude = {
   guardians: {
+    include: { whatsapp: { select: whatsappSelect } },
     orderBy: [
       { isPrimary: 'desc' as const },
       { createdAt: 'asc' as const },
@@ -93,6 +95,12 @@ export function guardianForSave(guardian: GuardianInput) {
   return normalizeGuardianInput(guardian);
 }
 
+export function guardianForCreate(guardian: GuardianInput & { whatsapp?: unknown }, recordedById: string) {
+  const data = guardianForSave(guardian);
+  const preference = whatsappChange(guardian.whatsapp, data, null, recordedById, 'STAFF');
+  return { ...data, ...(preference ? { whatsapp: { create: preference } } : {}) };
+}
+
 export function primaryGuardianLegacyData(guardian: GuardianInput | null | undefined) {
   if (guardian?.needsReview || guardian?.isActive === false) guardian = null;
   return {
@@ -102,7 +110,7 @@ export function primaryGuardianLegacyData(guardian: GuardianInput | null | undef
   };
 }
 
-export async function ensureFamilyForStudentInput(data: any, tx: typeof prisma = prisma) {
+export async function ensureFamilyForStudentInput(data: any, tx: typeof prisma = prisma, recordedById = '') {
   if (data.familyId) {
     const family = await tx.family.findUnique({
       where: { id: data.familyId },
@@ -123,6 +131,7 @@ export async function ensureFamilyForStudentInput(data: any, tx: typeof prisma =
     email: data.parentEmail,
     phone: data.parentPhone,
     phoneCountryCode: data.parentPhoneCountryCode,
+    whatsapp: data.parentWhatsApp,
     relationship: data.parentRelationship || 'PARENT',
     isPrimary: true,
     isActive: true,
@@ -133,7 +142,7 @@ export async function ensureFamilyForStudentInput(data: any, tx: typeof prisma =
     throw new Error('Parent/guardian first and last name are required');
   }
 
-  const guardianData = guardianForSave(guardianInput);
+  const guardianData = guardianForCreate(guardianInput, recordedById);
 
   const family = await tx.family.create({
     data: {

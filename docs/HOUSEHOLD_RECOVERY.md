@@ -19,11 +19,16 @@ This procedure protects the link between a child, their guardians and their paym
 
 If ownership is uncertain, pause the affected access and outbound communications through the academy's incident process. Preserve the original records and escalate to the super-admin. A matching email or phone alone cannot authorize a move, merger, payment reassignment or release of a child's records.
 
-## Phone numbers and future WhatsApp delivery
+## Phone numbers and WhatsApp preferences
 
 With Nigeria selected, staff can enter ten digits, include the local leading zero or paste the international number. The form previews the international number. A formatting change alone preserves the current review state. Changing the actual number or the selected country still requires review.
 
-The CMS keeps the entered phone and country. New and updated guardian records use international digits for matching. Existing records retain their original values until edited. For a future WhatsApp integration, derive the E.164 destination from `parseContactNumber(phone, phoneCountryCode)?.number` and skip missing or invalid results. Do not prefix a stored number again. Keep the guardian’s confirmed WhatsApp number and messaging preference separate from the required phone field if they differ. Check the intended recipient, contact review status and opt-in before sending. Saving a number does not authorize messaging.
+The CMS keeps the entered phone and country. New and updated guardian records use international digits for matching. Existing records retain their original values until edited. WhatsApp is optional. The migration leaves existing guardians without a preference or consent.
+
+- In Families, open Add Family or Edit guardian. Select the guardian's existing phone or enter a separate WhatsApp number with its own country. Only record permission for class updates when the guardian has agreed. Staff can also capture this when creating a family during enrolment.
+- In the parent portal, open Manage WhatsApp. The guardian can save a number without opting in, grant permission, or uncheck consent and save to withdraw. Clearing both the number and the same-phone option removes the destination.
+- A WhatsApp-only change preserves the guardian’s account, review status and student contact records. A linked number follows the primary phone. Changing the destination clears the previous permission. A different WhatsApp number stays independent.
+- The CMS records the current destination in international format, consent time if granted, wording version, recorder, source and last change time. No messages are sent. Before enabling delivery, verify the intended recipient, active family and guardian, contact review status and permission for that exact destination. Never infer permission from a phone number.
 
 ## Prepare an exception list
 

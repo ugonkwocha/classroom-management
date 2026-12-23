@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getActiveSessionUser } from '@/lib/auth';
 import { checkPermission, PERMISSIONS } from '@/lib/permissions';
-import { emptyFamilyFilter, familyInclude, guardianForSave, primaryGuardianLegacyData } from '@/lib/family-server';
+import { emptyFamilyFilter, familyInclude, guardianForCreate, primaryGuardianLegacyData } from '@/lib/family-server';
 import { normalizeEmail, normalizePhone } from '@/lib/family-utils';
 
 export async function GET(request: NextRequest) {
@@ -113,7 +113,7 @@ export async function POST(request: NextRequest) {
 
   try {
     const data = await request.json();
-    const guardians = (data.guardians || []).map(guardianForSave);
+    const guardians = (data.guardians || []).map((guardian: Parameters<typeof guardianForCreate>[0]) => guardianForCreate(guardian, sessionUser.userId));
 
     if (guardians.length === 0) {
       return NextResponse.json(

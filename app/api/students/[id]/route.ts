@@ -172,7 +172,7 @@ export async function PUT(
     const student = await prisma.$transaction(async (tx) => {
       const shouldUpdateFamily = data.familyId || data.createFamily;
       const family = shouldUpdateFamily
-        ? await ensureFamilyForStudentInput(data, tx as any)
+        ? await ensureFamilyForStudentInput(data, tx as any, sessionUser.userId)
         : currentStudent.familyId
           ? await tx.family.findUnique({
               where: { id: currentStudent.familyId },

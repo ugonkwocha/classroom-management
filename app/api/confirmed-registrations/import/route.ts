@@ -180,9 +180,10 @@ export async function POST(request: NextRequest) {
           email: toOptionalText(data.parentEmail),
           phone: toOptionalText(data.parentPhone),
           phoneCountryCode: toOptionalText(data.parentPhoneCountryCode) || 'NG',
+          whatsapp: data.parentWhatsApp,
         },
         toOptionalText(data.familyId),
-        { forceCreate: Boolean(data.forceCreateFamily) }
+        { forceCreate: Boolean(data.forceCreateFamily), recordedById: sessionUser.userId }
       );
 
       const registrationImport = await tx.confirmedRegistrationImport.create({

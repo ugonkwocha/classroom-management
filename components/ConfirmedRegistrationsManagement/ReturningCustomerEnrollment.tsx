@@ -1,5 +1,8 @@
 'use client';
 
+import { WhatsAppFields } from '@/components/WhatsAppFields';
+import { whatsappDraft, whatsappError, whatsappPayload } from '@/lib/whatsapp';
+
 import { FormEvent, useMemo, useState } from 'react';
 import {
   FiAlertCircle,
@@ -173,6 +176,7 @@ export function ReturningCustomerEnrollment({
   const [selectedFamily, setSelectedFamily] = useState<SearchFamily | null>(null);
   const [historyMatches, setHistoryMatches] = useState<SearchFamily[]>([]);
   const [historicalReference, setHistoricalReference] = useState<{ formId: string; submissionId: string; submittedAt?: string | null } | null>(null);
+  const [whatsapp, setWhatsApp] = useState(() => whatsappDraft());
   const [guardian, setGuardian] = useState<GuardianDraft>(blankGuardian);
   const [students, setStudents] = useState<StudentDraft[]>([]);
   const [programId, setProgramId] = useState('');
@@ -204,6 +208,7 @@ export function ReturningCustomerEnrollment({
     setSelectedFamily(null);
     setHistoryMatches([]);
     setHistoricalReference(null);
+    setWhatsApp(whatsappDraft());
     setGuardian(blankGuardian());
     setStudents([]);
     setProgramId('');
@@ -282,6 +287,7 @@ export function ReturningCustomerEnrollment({
     }
     setFamilyMode('new');
     setSelectedFamily(null);
+    setWhatsApp(whatsappDraft(undefined, registration.parentPhoneCountryCode || 'NG'));
     setGuardian({
       firstName: registration.parentFirstName,
       lastName: registration.parentLastName,
@@ -310,6 +316,7 @@ export function ReturningCustomerEnrollment({
     setSelectedFamily(null);
     setHistoryMatches([]);
     setHistoricalReference(null);
+    setWhatsApp(whatsappDraft());
     setGuardian(blankGuardian());
     setStudents([newStudent()]);
     setStep(2);
@@ -420,6 +427,11 @@ export function ReturningCustomerEnrollment({
       setMessage({ type: 'error', text: useSavedPhone ? 'Enter a valid phone number and apply it to the CMS guardian.' : phoneIssue });
       return false;
     }
+    const issue = familyMode === 'new' && whatsappError(whatsapp, guardian);
+    if (issue) {
+      setMessage({ type: 'error', text: issue });
+      return false;
+    }
     if (students.length === 0 || students.some((student) => !student.firstName.trim() || !student.lastName.trim())) {
       setMessage({ type: 'error', text: 'Every child needs a first and last name.' });
       return false;
@@ -461,7 +473,7 @@ export function ReturningCustomerEnrollment({
           familyMode,
           familyId: selectedFamily?.id,
           reactivateFamily,
-          guardian,
+          guardian: familyMode === 'new' ? { ...guardian, whatsapp: whatsappPayload(whatsapp, guardian) } : guardian,
           students: students.filter((student) => usedStudentKeys.has(student.key)),
           programId: selectedProgram.id,
           enrollments,
@@ -712,6 +724,13 @@ export function ReturningCustomerEnrollment({
                   </label>
                 )}
               </div>
+            </div>
+            <div className="mt-4">
+              {familyMode === 'new' ? (
+                <WhatsAppFields value={whatsapp} onChange={setWhatsApp} contact={guardian} />
+              ) : (
+                <p className="text-sm text-slate-600">Manage WhatsApp in Families. If the guardian uses this phone for WhatsApp, changing the number requires fresh consent.</p>
+              )}
             </div>
           </section>
 

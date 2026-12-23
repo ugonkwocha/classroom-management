@@ -347,6 +347,8 @@ model ParentGuardian {
   family Family @relation(fields: [familyId], references: [id], onDelete: Cascade)
   user   User?  @relation(fields: [userId], references: [id], onDelete: SetNull)
 
+  whatsapp GuardianWhatsAppPreference?
+
   @@index([familyId])
   @@index([emailNormalized])
   @@index([phoneNormalized, phoneCountryCode])
@@ -354,6 +356,21 @@ model ParentGuardian {
   @@index([isActive])
   @@index([needsReview])
   @@index([userId])
+}
+
+// A missing row means the guardian hasn't provided a WhatsApp preference.
+model GuardianWhatsAppPreference {
+  guardianId     String   @id
+  sameAsPhone    Boolean
+  number         String?  // E.164 destination, including the calling code
+  countryCode    String?
+  consentedAt    DateTime?
+  consentVersion String
+  recordedAt     DateTime @default(now())
+  recordedById   String
+  source         String
+
+  guardian ParentGuardian @relation(fields: [guardianId], references: [id], onDelete: Cascade)
 }
 
 enum GuardianRelationship {

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { ParentWhatsAppSettings, type ParentNotificationContact } from '@/components/ParentWhatsAppSettings';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -61,6 +62,7 @@ type ParentEnrollment = {
 };
 
 type ParentDashboard = {
+  notificationContacts: ParentNotificationContact[];
   guardian: { firstName: string; lastName: string };
   summary: {
     familyCount: number;
@@ -200,6 +202,10 @@ export default function ParentDashboardPage() {
                 </div>
               ))}
             </section>
+
+            {dashboard.notificationContacts?.map(contact => (
+              <ParentWhatsAppSettings key={contact.id} contact={contact} showFamily={dashboard.notificationContacts.length > 1} />
+            ))}
 
             <div className="mt-8 space-y-8">
               {dashboard.families.map((family) => (

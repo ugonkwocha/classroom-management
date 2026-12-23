@@ -9,6 +9,8 @@ import { useAuth } from '@/lib/hooks/useAuth';
 import { fetchWithAuth } from '@/lib/fetch-with-auth';
 import { PERMISSIONS } from '@/lib/permissions';
 import { formatPhoneNumberForDisplay } from '@/lib/constants/countries';
+import { WhatsAppFields } from '@/components/WhatsAppFields';
+import { whatsappDraft, whatsappPayload } from '@/lib/whatsapp';
 import { guardianPhoneError } from '@/lib/guardian-phone';
 import { formatGuardianName } from '@/lib/family-utils';
 import { Button, Input, Modal, PhoneInput, Select } from '@/components/ui';
@@ -59,6 +61,8 @@ export function FamiliesManagement() {
   const [moveSelections, setMoveSelections] = useState<Record<string, string>>({});
   const [mergeSourceId, setMergeSourceId] = useState('');
   const [studentFormErrors, setStudentFormErrors] = useState<string[]>([]);
+  const [newWhatsApp, setNewWhatsApp] = useState(() => whatsappDraft());
+  const [editWhatsApp, setEditWhatsApp] = useState(() => whatsappDraft());
   const [formData, setFormData] = useState({
     displayName: '',
     firstName: '',
@@ -174,6 +178,7 @@ export function FamiliesManagement() {
             email: formData.email || null,
             phone: formData.phone || null,
             phoneCountryCode: formData.phoneCountryCode,
+            whatsapp: whatsappPayload(newWhatsApp, formData),
             relationship: formData.relationship,
             isPrimary: true,
             isActive: true,
@@ -182,6 +187,7 @@ export function FamiliesManagement() {
         ],
       });
       setSelectedFamily(createdFamily);
+      setNewWhatsApp(whatsappDraft());
       setFormData({
         displayName: '',
         firstName: '',
@@ -199,6 +205,7 @@ export function FamiliesManagement() {
 
   const openEditFamily = (family: Family, primary = getPrimaryGuardian(family)) => {
     setEditingGuardian(primary);
+    setEditWhatsApp(whatsappDraft(primary?.whatsapp, primary?.phoneCountryCode || 'NG'));
     setEditFormData({
       displayName: family.displayName,
       firstName: primary?.firstName || '',
@@ -218,12 +225,17 @@ export function FamiliesManagement() {
 
     try {
       const { displayName, ...fields } = editFormData;
-      const changes = editingGuardian && Object.fromEntries(
+      const changes: Record<string, unknown> = editingGuardian && Object.fromEntries(
         Object.entries(fields).filter(([key, value]) => {
           const prior = editingGuardian[key as keyof ParentGuardian] ?? (key === 'phoneCountryCode' ? 'NG' : '');
           return prior !== value;
         })
       );
+      if (editingGuardian && changes) {
+        const initial = whatsappDraft(editingGuardian.whatsapp, editingGuardian.phoneCountryCode || 'NG');
+        const whatsapp = whatsappPayload(editWhatsApp, editFormData);
+        if (JSON.stringify(initial) !== JSON.stringify(whatsapp)) changes.whatsapp = whatsapp;
+      }
       const updated = await updateFamily(selectedFamily.id, {
         displayName,
         ...(editingGuardian && changes && Object.keys(changes).length ? {
@@ -376,7 +388,7 @@ export function FamiliesManagement() {
             {canCreate && (
               <button
                 type="button"
-                onClick={() => setIsCreateOpen(true)}
+                onClick={() => { setNewWhatsApp(whatsappDraft()); setIsCreateOpen(true); }}
                 className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700"
               >
                 <FiPlus className="h-4 w-4" />
@@ -512,6 +524,7 @@ export function FamiliesManagement() {
             onCountryCodeChange={(phoneCountryCode) => setFormData({ ...formData, phoneCountryCode })}
             onChange={(phone) => setFormData({ ...formData, phone })}
           />
+          <WhatsAppFields value={newWhatsApp} onChange={setNewWhatsApp} contact={formData} />
           <Select
             label="Relationship"
             value={formData.relationship}
@@ -581,6 +594,7 @@ export function FamiliesManagement() {
                     onCountryCodeChange={(phoneCountryCode) => setEditFormData({ ...editFormData, phoneCountryCode })}
                     onChange={(phone) => setEditFormData({ ...editFormData, phone })}
                   />
+                  <WhatsAppFields value={editWhatsApp} onChange={setEditWhatsApp} contact={editFormData} />
                   <Select
                     label="Relationship"
                     value={editFormData.relationship}
@@ -646,6 +660,12 @@ export function FamiliesManagement() {
                         <div className="mt-4 space-y-2 text-sm text-slate-600">
                           <p className="flex items-center gap-2"><FiMail className="h-4 w-4" /> {guardian.email || 'No email'}</p>
                           <p className="flex items-center gap-2"><FiPhone className="h-4 w-4" /> {guardianPhoneDisplay(guardian)}</p>
+                          {guardian.whatsapp?.number && (
+                            <p className="text-xs leading-5">
+                              WhatsApp · {guardian.whatsapp.sameAsPhone ? 'Same as phone' : formatPhoneNumberForDisplay(guardian.whatsapp.number, guardian.whatsapp.countryCode || 'NG')}
+                              {' · '}{guardian.whatsapp.consentedAt ? 'Consent given' : 'No consent'}
+                            </p>
+                          )}
                         </div>
                         {phoneIssue && (
                           <p className="mt-2 text-xs font-semibold text-amber-800">Edit this guardian to add a valid phone number before verification or selection as primary.</p>

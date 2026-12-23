@@ -9,11 +9,12 @@ import { PUT as edit, DELETE as remove } from '@/app/api/families/[id]/route';
 import { POST as merge } from '@/app/api/families/[id]/merge/route';
 import { PUT as move } from '@/app/api/students/[id]/family/route';
 import { requireParentGuardian } from '@/lib/access-control';
+import { PUT as saveWhatsApp } from '@/app/api/portal/parent/whatsapp/route';
 import { getParentDashboard } from '@/lib/parent-dashboard';
 import { resolveCertificateRecipients } from '@/lib/certificate-service';
 
-const state = vi.hoisted(() => ({ role: 'ADMIN' }));
-vi.mock('@/lib/auth', () => ({ getActiveSessionUser: async () => ({ userId: 'reviewer', role: state.role }) }));
+const state = vi.hoisted(() => ({ role: 'ADMIN', userId: 'reviewer' }));
+vi.mock('@/lib/auth', () => ({ getActiveSessionUser: async () => ({ userId: state.userId, role: state.role }) }));
 
 const enabled = process.env.FAMILY_INTEGRATION_TESTS === '1';
 function request(payload: unknown) {
@@ -27,6 +28,7 @@ describe.skipIf(!enabled)('disposable household database', () => {
   const snapshot = () => prisma.parentGuardian.findMany({ where: { familyId: a }, orderBy: { id: 'asc' } });
   beforeEach(async () => {
     state.role = 'ADMIN';
+    state.userId = 'reviewer';
     const seed = randomUUID();
     a = seed + 'a'; b = seed + 'b'; closed = seed + 'c'; student = seed + 's';
     parentId = seed + 'p'; first = seed + 'g1'; second = seed + 'g2'; email = seed + '@example.invalid';
@@ -63,6 +65,66 @@ describe.skipIf(!enabled)('disposable household database', () => {
     expect((await edit(request({ guardians: [{ id: first, phone: ' ' }] }), params(a))).status).toBe(400);
     expect(await snapshot()).toEqual(before);
     expect((await create(request({ guardians: [valid] }))).status).toBe(201);
+  });
+
+  const linked = { sameAsPhone: true, number: '', countryCode: 'NG', consentFor: '+2348000000000' };
+  const alternate = { sameAsPhone: false, number: '4165550100', countryCode: 'CA', consentFor: null };
+  const preference = (guardianId: string) => prisma.guardianWhatsAppPreference.findUniqueOrThrow({ where: { guardianId } });
+
+  it('captures optional WhatsApp details on creation and keeps the primary phone for student contact', async () => {
+    const profile = { firstName: 'Demo', lastName: 'Other', phone: '08000000000' };
+    const response = await create(request({ guardians: [{ ...profile, whatsapp: alternate }] }));
+    expect(response.status).toBe(201);
+    const [guardian] = (await response.json()).guardians;
+    expect(guardian).toMatchObject({ phone: profile.phone, whatsapp: { number: '+14165550100', consentedAt: null } });
+    expect(await preference(guardian.id)).toMatchObject({ source: 'STAFF', recordedById: 'reviewer' });
+    expect((await create(request({ guardians: [{ ...profile, whatsapp: { ...alternate, number: '12' } }] }))).status).toBe(400);
+    const created = await prisma.$transaction(tx => ensurePaidFamily(tx, { ...profile, whatsapp: linked }, null,
+      { forceCreate: true, recordedById: 'reviewer' }));
+    expect(await preference(created.guardians[0].id)).toMatchObject({ number: linked.consentFor, consentedAt: expect.any(Date) });
+  });
+
+  it('isolates WhatsApp changes from contact review and clears linked consent on a primary number change', async () => {
+    const [before, other] = await snapshot();
+    const patch = { guardians: [{ id: first, updatedAt: before.updatedAt, whatsapp: linked }] };
+    expect((await edit(request(patch), params(a))).status).toBe(200);
+    expect((await edit(request(patch), params(a))).status).toBe(409);
+    const [after, unchanged] = await snapshot();
+    expect({ ...after, updatedAt: before.updatedAt }).toEqual(before);
+    expect(unchanged).toEqual(other);
+    expect(await preference(first)).toMatchObject({ number: linked.consentFor, consentedAt: expect.any(Date) });
+    expect((await edit(request({ guardians: [{ id: first, phone: '8000000000' }] }), params(a))).status).toBe(200);
+    expect((await preference(first)).consentedAt).toBeInstanceOf(Date);
+    expect((await edit(request({ guardians: [{ id: first, phone: '08000000008' }] }), params(a))).status).toBe(200);
+    expect(await preference(first)).toMatchObject({ number: '+2348000000008', consentedAt: null });
+    expect((await snapshot())[0]).toMatchObject({ userId: parentId, needsReview: true });
+    state.userId = parentId;
+    const payload = { guardianId: first, updatedAt: (await snapshot())[0].updatedAt, whatsapp: alternate };
+    expect((await saveWhatsApp(request(payload))).status).toBe(404);
+  });
+
+  it('only presents and updates the signed-in parent’s preferences and supports withdrawal', async () => {
+    const [own, other] = await snapshot();
+    expect((await edit(request({ guardians: [{ id: second, updatedAt: other.updatedAt, whatsapp: alternate }] }), params(a))).status).toBe(200);
+    const dashboard = await getParentDashboard(parentId);
+    expect(dashboard.notificationContacts.map(item => item.id)).toEqual([first]);
+    expect(JSON.stringify(dashboard)).not.toContain('+14165550100');
+    const payload = { guardianId: first, updatedAt: own.updatedAt, whatsapp: linked };
+    expect((await saveWhatsApp(request(payload))).status).toBe(403);
+    state.userId = parentId;
+    state.role = 'PARENT';
+    expect((await saveWhatsApp(request({ ...payload, guardianId: second }))).status).toBe(404);
+    expect((await saveWhatsApp(request({ ...payload, phone: '08000000001' }))).status).toBe(400);
+    const response = await saveWhatsApp(request(payload));
+    expect(response.status).toBe(200);
+    const saved = await response.json();
+    expect(saved.whatsapp.consentedAt).toBeTruthy();
+    expect(await preference(first)).toMatchObject({ recordedById: parentId, source: 'PARENT' });
+    expect((await saveWhatsApp(request({ ...payload, whatsapp: alternate }))).status).toBe(409);
+    const withdraw = { ...payload, updatedAt: saved.updatedAt, whatsapp: { ...linked, consentFor: null } };
+    expect((await saveWhatsApp(request(withdraw))).status).toBe(200);
+    expect(await preference(first)).toMatchObject({ consentedAt: null, number: linked.consentFor });
+    expect((await snapshot())[0]).toMatchObject({ userId: parentId, phone: own.phone, needsReview: false });
   });
 
   it('finds legacy and newly saved phone formats without pausing access for a formatting edit', async () => {

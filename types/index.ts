@@ -238,6 +238,7 @@ export interface PricingConfig {
 }
 
 export interface ParentGuardian {
+  whatsapp?: import('@/lib/whatsapp').WhatsAppPreference | null;
   id: string;
   userId?: string | null;
   familyId: string;

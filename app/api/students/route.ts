@@ -142,7 +142,7 @@ export async function POST(request: NextRequest) {
     }
 
     const student = await prisma.$transaction(async (tx) => {
-      const family = await ensureFamilyForStudentInput(data, tx as any);
+      const family = await ensureFamilyForStudentInput(data, tx as any, sessionUser.userId);
       const primaryGuardian = getPrimaryGuardian(family);
 
       return tx.student.create({

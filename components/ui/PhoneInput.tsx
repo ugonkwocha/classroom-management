@@ -68,7 +68,7 @@ export function PhoneInput({
             required={required}
             aria-invalid={Boolean(displayError)}
             aria-describedby={`${id}-feedback`}
-            ref={input => { input?.setCustomValidity(required ? message : ''); }}
+            ref={input => { input?.setCustomValidity(message); }}
             onInvalid={() => setTouched(true)}
             value={value}
             onChange={event => onChange(event.target.value)}

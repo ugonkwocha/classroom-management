@@ -5,7 +5,7 @@ import { getActiveSessionUser } from '@/lib/auth';
 import { checkPermission, PERMISSIONS } from '@/lib/permissions';
 import { buildFamilyDisplayName } from '@/lib/family-utils';
 import { editGuardian } from '@/lib/family-edit';
-import { guardianForSave, primaryGuardianLegacyData } from '@/lib/family-server';
+import { guardianForCreate, primaryGuardianLegacyData } from '@/lib/family-server';
 import { guardianPhoneMatch, requireGuardianPhone } from '@/lib/guardian-phone';
 import { ensureConfirmedEnrollment, requireText, toOptionalText } from '@/lib/paid-registration-utils';
 import { syncPaidCustomerToCrm } from '@/lib/fluent-crm-sync';
@@ -15,6 +15,7 @@ import { normalizeReturningEnrollmentRows, resolveReturningBatchConfiguration } 
 const PROFILE_FIELDS = new Set(['firstName', 'lastName', 'email', 'phone', 'phoneCountryCode', 'dateOfBirth']);
 
 type GuardianInput = {
+  whatsapp?: unknown;
   id?: string | null;
   firstName?: string;
   lastName?: string;
@@ -170,11 +171,11 @@ export async function POST(request: NextRequest) {
           primaryGuardian = await editGuardian(tx, primaryGuardian, {
             id: primaryGuardian.id,
             ...Object.fromEntries(changedGuardianFields.map(field => [field, guardian[field as keyof GuardianInput]])),
-          });
+          }, sessionUser.userId);
         }
         requireGuardianPhone(primaryGuardian);
       } else {
-        const guardianData = guardianForSave({ ...guardian, isPrimary: true, isActive: true });
+        const guardianData = guardianForCreate({ ...guardian, isPrimary: true, isActive: true }, sessionUser.userId);
         if (!guardianData.firstName || !guardianData.lastName) {
           throw new Error('Parent first and last names are required');
         }

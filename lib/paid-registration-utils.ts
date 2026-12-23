@@ -1,7 +1,7 @@
 import prisma from '@/lib/prisma';
 import { guardianPhoneMatch, requirePrimaryGuardianPhone } from '@/lib/guardian-phone';
 import { buildFamilyDisplayName, normalizeEmail, normalizePhone } from '@/lib/family-utils';
-import { guardianForSave, primaryGuardianLegacyData } from '@/lib/family-server';
+import { guardianForCreate, primaryGuardianLegacyData } from '@/lib/family-server';
 
 export type PaidRegistrationChildInput = {
   firstName: string;
@@ -21,6 +21,7 @@ export type PaidRegistrationChildInput = {
 };
 
 export type PaidGuardianInput = {
+  whatsapp?: unknown;
   firstName: string;
   lastName: string;
   email?: string | null;
@@ -92,7 +93,7 @@ export async function ensurePaidFamily(
   tx: any,
   guardian: PaidGuardianInput,
   familyId?: string | null,
-  options: { forceCreate?: boolean } = {}
+  options: { forceCreate?: boolean; recordedById?: string } = {}
 ) {
   if (familyId) {
     const family = await tx.family.findUnique({
@@ -105,13 +106,13 @@ export async function ensurePaidFamily(
     return family;
   }
 
-  const guardianData = guardianForSave({
+  const guardianData = guardianForCreate({
     ...guardian,
     relationship: guardian.relationship || 'PARENT',
     isPrimary: true,
     isActive: true,
     needsReview: false,
-  });
+  }, options.recordedById || '');
 
   const matched = options.forceCreate
     ? null

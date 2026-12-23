@@ -1,5 +1,8 @@
 'use client';
 
+import { WhatsAppFields } from '@/components/WhatsAppFields';
+import { whatsappDraft, whatsappPayload } from '@/lib/whatsapp';
+
 import { useEffect, useMemo, useState } from 'react';
 import { Student, CourseHistory, ProgramEnrollment, PriceType } from '@/types';
 import { Input, Button, PhoneInput } from '@/components/ui';
@@ -57,6 +60,7 @@ export function StudentForm({
     initialData?.courseHistory.map((h) => h.courseId) || []
   );
 
+  const [whatsapp, setWhatsApp] = useState(() => whatsappDraft());
   const [studentPhoneCountry, setStudentPhoneCountry] = useState<string>(
     initialData?.phoneCountryCode || 'NG'
   ); // Default to Nigeria
@@ -64,6 +68,7 @@ export function StudentForm({
     initialData?.parentPhoneCountryCode || 'NG'
   ); // Default to Nigeria
 
+  const guardianContact = { phone: formData.parentPhone, phoneCountryCode: parentPhoneCountry };
   const [enrollInProgram, setEnrollInProgram] = useState(false);
   const [selectedProgram, setSelectedProgram] = useState<string>('');
   const [selectedBatches, setSelectedBatches] = useState<{ batchNumber: number; priceType: PriceType }[]>([]);
@@ -290,6 +295,7 @@ export function StudentForm({
       parentRelationship: formData.parentRelationship || 'PARENT',
       familyId: selectedFamilyId || undefined,
       createFamily: !selectedFamilyId,
+      ...(!selectedFamilyId && { parentWhatsApp: whatsappPayload(whatsapp, guardianContact) }),
       dateOfBirth: formData.dateOfBirth || undefined,
       isReturningStudent: formData.isReturningStudent,
       courseHistory,
@@ -441,6 +447,12 @@ export function StudentForm({
           className="mt-3"
         />
 
+        {!selectedFamilyId && (
+          <div className="mt-4">
+            <WhatsAppFields value={whatsapp} onChange={setWhatsApp} contact={guardianContact} />
+          </div>
+        )}
+
         {selectedFamily && lockedFamilyId && (
           <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3">
             <p className="text-sm font-semibold text-emerald-950">Adding student to {selectedFamily.displayName}</p>
@@ -478,6 +490,7 @@ export function StudentForm({
                       name="family-choice"
                       checked={selectedFamilyId === family.id}
                       onChange={() => {
+                        setWhatsApp(whatsappDraft(undefined, parentPhoneCountry));
                         setSelectedFamilyId(family.id);
                         setCreateNewFamily(false);
                       }}
