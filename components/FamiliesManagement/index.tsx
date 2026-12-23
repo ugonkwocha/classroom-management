@@ -142,9 +142,10 @@ export function FamiliesManagement() {
     .filter(family => !family.isArchived && !family.students?.length && !family.guardians.some(g => g.needsReview || g.userId))
     .map(family => family.id);
   const emptyFamilies = emptyFamilyIds.length;
-  const needsReview = families.filter((family) =>
-    family.guardians.some((guardian) => guardian.needsReview)
-  ).length;
+  // Highlight incomplete profiles without changing the guardian’s access or verification state.
+  const reviewIds = new Set(families.filter(family => !family.isArchived && family.guardians.some(
+    guardian => guardian.needsReview || guardianPhoneError(guardian.phone, guardian.phoneCountryCode)
+  )).map(family => family.id));
 
   const familyOptions = useMemo(
     () =>
@@ -342,7 +343,7 @@ export function FamiliesManagement() {
         <MetricCard icon={<FiHome />} label="Total Families" value={families.length} tone="blue" />
         <MetricCard icon={<FiUsers />} label="Active Guardians" value={activeGuardians} tone="emerald" />
         <MetricCard icon={<FiUsers />} label="Linked Students" value={linkedStudents} tone="amber" />
-        <MetricCard icon={<FiAlertCircle />} label="Needs Review" value={needsReview} tone="rose" />
+        <MetricCard icon={<FiAlertCircle />} label="Needs Review" value={reviewIds.size} tone="rose" />
       </div>
 
       <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -403,6 +404,7 @@ export function FamiliesManagement() {
             <tbody className="divide-y divide-slate-100">
               {families.map((family) => {
                 const primary = getPrimaryGuardian(family);
+                const needsReview = reviewIds.has(family.id);
                 return (
                   <tr key={family.id} className="transition hover:bg-slate-50">
                     <td className="px-5 py-4 align-middle">
@@ -424,7 +426,7 @@ export function FamiliesManagement() {
                     </td>
                     <td className="px-5 py-4 align-middle text-slate-600">
                       <p className="break-words">{primary?.email || 'No email'}</p>
-                      <p className="mt-1 text-xs text-slate-500">{primary?.phone || 'Phone required'}</p>
+                      <p className="mt-1 text-xs text-slate-500">{primary?.phone?.trim() || 'Phone required'}</p>
                     </td>
                     <td className="px-5 py-4 align-middle">
                       <span className="inline-flex min-w-[5.75rem] items-center justify-center whitespace-nowrap rounded-full border border-blue-100 bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700">
@@ -435,11 +437,11 @@ export function FamiliesManagement() {
                       <span className={`inline-flex whitespace-nowrap rounded-full border px-3 py-1 text-xs font-bold ${
                         family.isArchived
                           ? 'border-slate-200 bg-slate-100 text-slate-600'
-                          : family.guardians.some((guardian) => guardian.needsReview)
+                          : needsReview
                           ? 'border-amber-100 bg-amber-50 text-amber-700'
                           : 'border-emerald-100 bg-emerald-50 text-emerald-700'
                       }`}>
-                        {family.isArchived ? 'Archived' : family.guardians.some((guardian) => guardian.needsReview) ? 'Needs review' : 'Ready'}
+                        {family.isArchived ? 'Archived' : needsReview ? 'Needs review' : 'Ready'}
                       </span>
                     </td>
                     <td className="px-5 py-4 align-middle">
@@ -636,7 +638,7 @@ export function FamiliesManagement() {
                         </div>
                         <div className="mt-4 space-y-2 text-sm text-slate-600">
                           <p className="flex items-center gap-2"><FiMail className="h-4 w-4" /> {guardian.email || 'No email'}</p>
-                          <p className="flex items-center gap-2"><FiPhone className="h-4 w-4" /> {guardian.phone || 'Phone required'}</p>
+                          <p className="flex items-center gap-2"><FiPhone className="h-4 w-4" /> {guardian.phone?.trim() || 'Phone required'}</p>
                         </div>
                         {phoneIssue && (
                           <p className="mt-2 text-xs font-semibold text-amber-800">Edit this guardian to add a valid phone number before verification or selection as primary.</p>

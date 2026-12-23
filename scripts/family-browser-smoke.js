@@ -54,7 +54,17 @@ async function smoke() {
       console.log('PASS  Fresh web process displayed the saved household after restart');
       return;
     }
+    // Simulate a historical family with no phone and no contact hold in this disposable database.
+    const legacy = await db.family.create({ data: {
+      displayName: 'Legacy phone check',
+      guardians: { create: { firstName: 'Test', lastName: 'Legacy', email: 'legacy@example.invalid', isPrimary: true, needsReview: false } },
+    } });
     await page.goto(base + '/?tab=families');
+    const legacyRow = page.getByRole('row').filter({ hasText: 'Legacy phone check' });
+    await legacyRow.getByText('Phone required', { exact: true }).waitFor();
+    await legacyRow.getByText('Needs review', { exact: true }).waitFor();
+    assert.equal((await db.parentGuardian.findFirstOrThrow({ where: { familyId: legacy.id } })).needsReview, false);
+    console.log('PASS  Missing phone flags the directory without placing a hold on the account');
     await page.getByRole('button', { name: 'Add Family', exact: true }).click();
     const create = page.getByRole('button', { name: 'Create Family', exact: true });
     const form = page.locator('form').filter({ has: create });
