@@ -112,13 +112,23 @@ export async function POST(request: NextRequest) {
         create: { userId: user.id, roleSlug: 'parent' },
       });
 
-      await tx.parentGuardian.updateMany({
+      const links = await tx.parentGuardian.updateMany({
         where: {
           id: { in: guardians.map((guardian) => guardian.id) },
-          OR: [{ userId: null }, { userId: user.id }],
+          isActive: true,
+          needsReview: false,
+          family: { isArchived: false },
+          AND: [
+            { OR: [{ userId: null }, { userId: user.id }] },
+            { OR: [{ emailNormalized: accessToken!.email }, { email: { equals: accessToken!.email, mode: 'insensitive' } }] },
+          ],
         },
         data: { userId: user.id },
       });
+
+      if (links.count !== guardians.length) {
+        throw new ParentClaimError('Guardian details changed. Request a new setup link.', 409);
+      }
 
       if (accountExists && !existingParentRole) {
         await tx.user.update({

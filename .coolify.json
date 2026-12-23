@@ -9,7 +9,7 @@
   "baseDirectory": "/",
   "healthCheck": {
     "enabled": true,
-    "path": "/",
+    "path": "/api/health",
     "port": 3000,
     "interval": 30,
     "timeout": 3,
@@ -29,7 +29,7 @@
     "DATABASE_URL": {
       "description": "PostgreSQL connection string",
       "required": true,
-      "default": "postgresql://postgres:postgres@academy-enrollment-db:5432/academy_enrollment"
+      "default": ""
     },
     "NODE_ENV": {
       "description": "Node environment",
@@ -48,11 +48,6 @@
     },
     "RUN_DATABASE_SEED": {
       "description": "Whether to seed database on startup. Keep false for staging and production unless explicitly needed.",
-      "required": true,
-      "default": "false"
-    },
-    "ALLOW_START_WITH_DB_INIT_FAILURE": {
-      "description": "Whether the app should start if database initialization fails. Keep false for staging and production.",
       "required": true,
       "default": "false"
     }

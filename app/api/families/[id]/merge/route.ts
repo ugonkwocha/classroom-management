@@ -46,6 +46,7 @@ export async function POST(
 
       if (!destination || !source) throw new Error('Family not found');
 
+      if (destination.isArchived || source.isArchived) throw new Error('Only active families can merge');
       const existingKeys = new Set(destination.guardians.map(guardianKey).filter(Boolean));
       for (const guardian of source.guardians) {
         const key = guardianKey(guardian);
@@ -64,7 +65,8 @@ export async function POST(
             relationship: guardian.relationship,
             isPrimary: false,
             isActive: guardian.isActive,
-            needsReview: guardian.needsReview,
+            // A merged household includes children this guardian has never been authorized to view.
+            needsReview: true,
           },
         });
         if (key) existingKeys.add(key);
@@ -83,21 +85,18 @@ export async function POST(
         where: { id: destinationFamilyId },
         include: { guardians: { orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }] } },
       });
-      const primary = updatedDestination?.guardians.find((guardian) => guardian.isPrimary)
-        || updatedDestination?.guardians[0];
+      const primary = updatedDestination?.guardians.find((guardian) => guardian.isPrimary && guardian.isActive);
 
-      if (primary) {
-        await tx.student.updateMany({
-          where: { familyId: destinationFamilyId },
-          data: primaryGuardianLegacyData(primary),
-        });
-      }
+      await tx.student.updateMany({
+        where: { familyId: destinationFamilyId },
+        data: primaryGuardianLegacyData(primary),
+      });
 
       return tx.family.findUnique({
         where: { id: destinationFamilyId },
         include: familyInclude,
       });
-    });
+    }, { isolationLevel: 'Serializable' });
 
     return NextResponse.json(mergedFamily);
   } catch (error) {

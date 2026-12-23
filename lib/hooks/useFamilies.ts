@@ -58,7 +58,13 @@ export function useFamilies(search = '') {
     return family;
   };
 
-  const updateFamily = async (id: string, payload: Partial<Omit<FamilyPayload, 'guardians'>> & { guardians?: GuardianPayload[]; isArchived?: boolean }) => {
+  const updateFamily = async (id: string, payload: {
+    displayName?: string;
+    guardians?: (Partial<GuardianPayload> & { id: string; updatedAt: string })[];
+    isArchived?: boolean;
+    primaryGuardianId?: string;
+    verifiedGuardian?: { id: string; updatedAt: string };
+  }) => {
     const res = await fetchWithAuth(`/api/families/${id}`, {
       method: 'PUT',
       body: JSON.stringify(payload),
@@ -83,7 +89,7 @@ export function useFamilies(search = '') {
     return result;
   };
 
-  const deleteEmptyFamilies = async () => {
+  const deleteEmptyFamilies = async (familyIds: string[]) => {
     const res = await fetchWithAuth('/api/families', { method: 'DELETE' });
     if (!res.ok) {
       const errorData = await res.json();
@@ -108,10 +114,10 @@ export function useFamilies(search = '') {
     return family;
   };
 
-  const moveStudentToFamily = async (studentId: string, familyId: string) => {
+  const moveStudentToFamily = async (studentId: string, familyId: string, fromFamilyId: string | null) => {
     const res = await fetchWithAuth(`/api/students/${studentId}/family`, {
       method: 'PUT',
-      body: JSON.stringify({ familyId }),
+      body: JSON.stringify({ familyId, fromFamilyId }),
     });
     if (!res.ok) {
       const errorData = await res.json();

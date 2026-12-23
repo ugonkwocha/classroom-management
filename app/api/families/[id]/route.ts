@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getActiveSessionUser } from '@/lib/auth';
 import { checkPermission, PERMISSIONS } from '@/lib/permissions';
-import { familyInclude, normalizeGuardianInput, primaryGuardianLegacyData } from '@/lib/family-server';
+import { editFamily, FamilyEditError } from '@/lib/family-edit';
+import { emptyFamilyFilter, familyInclude } from '@/lib/family-server';
 
 export async function GET(
   request: NextRequest,
@@ -44,55 +45,25 @@ export async function PUT(
 
   try {
     checkPermission(sessionUser.role, PERMISSIONS.UPDATE_FAMILY);
-  } catch (error: any) {
-    if (error.message.includes('does not have permission')) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    }
+  } catch {
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 
   try {
-    const data = await request.json();
-    const family = await prisma.$transaction(async (tx) => {
-      await tx.family.update({
-        where: { id: id },
-        data: {
-          ...(data.displayName !== undefined ? { displayName: data.displayName } : {}),
-          ...(data.isArchived !== undefined ? { isArchived: Boolean(data.isArchived) } : {}),
-        },
-      });
-
-      if (Array.isArray(data.guardians)) {
-        const normalizedGuardians = data.guardians.map(normalizeGuardianInput);
-        const primaryCount = normalizedGuardians.filter((guardian: any) => guardian.isPrimary).length;
-        if (primaryCount === 0 && normalizedGuardians.length > 0) normalizedGuardians[0].isPrimary = true;
-
-        await tx.parentGuardian.deleteMany({ where: { familyId: id } });
-        await tx.parentGuardian.createMany({
-          data: normalizedGuardians.map((guardian: any) => ({
-            ...guardian,
-            familyId: id,
-          })),
-        });
-
-        const primary = normalizedGuardians.find((guardian: any) => guardian.isPrimary) || normalizedGuardians[0];
-        if (primary) {
-          await tx.student.updateMany({
-            where: { familyId: id },
-            data: primaryGuardianLegacyData(primary),
-          });
-        }
-      }
-
-      return tx.family.findUnique({ where: { id: id }, include: familyInclude });
-    });
-
+    const body = await request.json();
+    const canReview = sessionUser.role === 'ADMIN' || sessionUser.role === 'SUPERADMIN';
+    const family = await prisma.$transaction(
+      tx => editFamily(tx, id, body, canReview),
+      { isolationLevel: 'Serializable' }
+    );
     return NextResponse.json(family);
   } catch (error) {
-    console.error('Error updating family:', error);
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Failed to update family' },
-      { status: 500 }
-    );
+    if (error instanceof FamilyEditError) return NextResponse.json({ error: error.message }, { status: error.status });
+    if (error instanceof SyntaxError) return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
+    if (error instanceof Error && 'code' in error && ['P2034', 'P2025'].includes(String(error.code))) {
+      return NextResponse.json({ error: 'Family changed. Reload before saving.' }, { status: 409 });
+    }
+    return NextResponse.json({ error: 'Failed to update family' }, { status: 500 });
   }
 }
 
@@ -113,17 +84,10 @@ export async function DELETE(
   }
 
   try {
-    const studentCount = await prisma.student.count({ where: { familyId: id } });
-    if (studentCount > 0) {
-      return NextResponse.json(
-        { error: 'Only empty families can be deleted. Move or delete students first.' },
-        { status: 400 }
-      );
+    const removed = await prisma.family.deleteMany({ where: { id, ...emptyFamilyFilter } });
+    if (!removed.count) {
+      return NextResponse.json({ error: 'Only active, empty families without linked accounts, pending reviews or financial history can be deleted.' }, { status: 409 });
     }
-
-    await prisma.family.delete({
-      where: { id: id },
-    });
 
     return NextResponse.json({ success: true, deletedFamilyId: id });
   } catch (error) {

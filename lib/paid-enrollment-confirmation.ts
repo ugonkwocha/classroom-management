@@ -24,9 +24,8 @@ export async function sendPaidEnrollmentConfirmation(
   });
 
   if (!transaction) throw new Error('Paid enrollment transaction not found');
-  const guardian = transaction.family?.guardians.find((item) => item.isPrimary && item.isActive)
-    || transaction.family?.guardians.find((item) => item.isActive)
-    || transaction.family?.guardians[0];
+  if (transaction.family?.isArchived) throw new Error('Review the archived household before sending confirmation');
+  const guardian = transaction.family?.guardians.find(item => item.isPrimary && item.isActive && !item.needsReview);
 
   if (!guardian?.email) throw new Error('The primary guardian does not have an email address');
 

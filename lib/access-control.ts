@@ -151,6 +151,7 @@ export async function requireParentGuardian(
     where: {
       userId,
       isActive: true,
+      needsReview: false,
       ...(familyId ? { familyId } : {}),
       family: { isArchived: false },
     },

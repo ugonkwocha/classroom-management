@@ -14,8 +14,8 @@ A Next.js application for enrolling 9jacodekids Academy students, managing progr
 
 ## Tech Stack
 
-- Next.js 14 with App Router
-- React 18
+- Next.js 16 with App Router
+- React 19
 - TypeScript
 - Tailwind CSS
 - Prisma ORM
@@ -34,10 +34,10 @@ See [COOLIFY_ENVIRONMENTS.md](COOLIFY_ENVIRONMENTS.md) for the full staging and 
 
 ## Local Development
 
-1. Install dependencies:
+1. Use Node.js 22 (see `.nvmrc`) and install locked dependencies:
 
 ```bash
-npm install
+npm ci --include=dev
 ```
 
 2. Create a local environment file:
@@ -46,7 +46,7 @@ npm install
 cp .env.example .env
 ```
 
-3. Set `DATABASE_URL` in `.env`.
+3. Set `DATABASE_URL` for local PostgreSQL in `.env`. Generate an independent `JWT_SECRET` with `openssl rand -base64 32`. Keep private configuration outside Git.
 
 4. Apply migrations:
 
@@ -78,7 +78,8 @@ By default this applies Prisma migrations with `prisma migrate deploy` and does 
 
 - `DB_INIT_MODE=migrate` for staging and production
 - `RUN_DATABASE_SEED=false` for staging and production unless the default admin account needs to be created or reset
-- `ALLOW_START_WITH_DB_INIT_FAILURE=false` so failed migrations fail the deployment
+
+Startup requires an exported `DATABASE_URL`. A failed migration or connection check stops the app. No family repair runs on startup. See [household review and recovery](docs/HOUSEHOLD_RECOVERY.md) for the exception preview, database and file rehearsal, and rollback checks.
 
 ## Required Environment Variables
 
@@ -88,7 +89,6 @@ JWT_SECRET="generate-a-different-secret-for-each-environment"
 NODE_ENV="production"
 DB_INIT_MODE="migrate"
 RUN_DATABASE_SEED="false"
-ALLOW_START_WITH_DB_INIT_FAILURE="false"
 ```
 
 Optional paid-registration import variables:

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getActiveSessionUser } from '@/lib/auth';
 import { checkPermission, PERMISSIONS } from '@/lib/permissions';
-import { familyInclude, normalizeGuardianInput, primaryGuardianLegacyData } from '@/lib/family-server';
+import { emptyFamilyFilter, familyInclude, normalizeGuardianInput, primaryGuardianLegacyData } from '@/lib/family-server';
 import { normalizeEmail, normalizePhone } from '@/lib/family-utils';
 
 export async function GET(request: NextRequest) {
@@ -125,6 +125,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (guardians.filter((g: {isPrimary: boolean}) => g.isPrimary).length > 1) {
+      return NextResponse.json({ error: 'Choose one primary guardian' }, { status: 400 });
+    }
     const hasPrimary = guardians.some((guardian: any) => guardian.isPrimary);
     if (!hasPrimary) guardians[0].isPrimary = true;
 
@@ -139,13 +142,14 @@ export async function POST(request: NextRequest) {
 
       const primary = createdFamily.guardians.find((guardian) => guardian.isPrimary) || createdFamily.guardians[0];
       if (Array.isArray(data.studentIds) && data.studentIds.length > 0) {
-        await tx.student.updateMany({
-          where: { id: { in: data.studentIds } },
+        const linked = await tx.student.updateMany({
+          where: { id: { in: data.studentIds }, familyId: null },
           data: {
             familyId: createdFamily.id,
             ...primaryGuardianLegacyData(primary),
           },
         });
+        if (linked.count !== data.studentIds.length) throw new Error('Review existing family links before moving a student');
       }
 
       return tx.family.findUnique({
@@ -180,12 +184,12 @@ export async function DELETE(request: NextRequest) {
   }
 
   try {
+    const { familyIds } = await request.json();
+    if (!Array.isArray(familyIds) || !familyIds.length || !familyIds.every(id => typeof id === 'string' && id)) {
+      return NextResponse.json({ error: 'Select the families to remove' }, { status: 400 });
+    }
     const deleted = await prisma.family.deleteMany({
-      where: {
-        students: {
-          none: {},
-        },
-      },
+      where: { id: { in: familyIds }, ...emptyFamilyFilter },
     });
 
     return NextResponse.json({

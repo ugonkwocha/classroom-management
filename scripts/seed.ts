@@ -8,6 +8,8 @@ async function hashPassword(password: string): Promise<string> {
 }
 
 async function main() {
+  const adminPassword = process.env.SEED_ADMIN_PASSWORD;
+  if (!adminPassword) throw new Error('Set SEED_ADMIN_PASSWORD before loading test data.');
   console.log('Seeding database with test data...');
 
   await prisma.seasonOption.createMany({
@@ -41,7 +43,7 @@ async function main() {
     let adminUser = existingAdmin;
 
     if (!adminUser) {
-      const hashedPassword = await hashPassword('Admin@123');
+      const hashedPassword = await hashPassword(adminPassword);
       adminUser = await prisma.user.create({
         data: {
           email: 'admin@9jacodekids.com',
@@ -453,10 +455,6 @@ async function main() {
   - 6 Program Enrollments (2 assigned, 4 waitlist)
   - 3 Course History Records
   - 3 Pricing Configurations (Full Price: ₦60,000 | Sibling: ₦56,000 | Early Bird: ₦54,000)
-
-📝 Test Credentials:
-  Email: admin@9jacodekids.com
-  Password: Admin@123
 
 You can now start using the application with test data.
   `);

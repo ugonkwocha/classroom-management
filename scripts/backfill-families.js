@@ -1,172 +1,82 @@
 #!/usr/bin/env node
 
+// The old command name is retained so existing runbooks cannot silently reassign learners.
 const { PrismaClient } = require('@prisma/client');
 
-const prisma = new PrismaClient();
-
-const normalizeEmail = (value) => (value || '').trim().toLowerCase();
-const normalizePhone = (value) => (value || '').replace(/\D/g, '');
-const contactKeysForStudent = (student) => {
-  const keys = [];
-  const email = normalizeEmail(student.parentEmail);
-  if (email) keys.push(`email:${email}`);
-
-  const phone = normalizePhone(student.parentPhone);
-  if (phone) keys.push(`phone:${student.parentPhoneCountryCode || 'NG'}:${phone}`);
-
-  return keys;
-};
-
-async function findOrCreateFamilyForGroup(students) {
-  const linkedFamily = students.find((student) => student.familyId)?.familyId;
-  if (linkedFamily) return linkedFamily;
-
-  const firstStudent = students[0];
-  const displayName = `${firstStudent.lastName || 'Student'} Family`;
-
-  const family = await prisma.family.create({
-    data: { displayName },
-  });
-
-  return family.id;
+function previewFamilies(students, guardians, receipts) {
+  const issues = [];
+  const contacts = new Map();
+  const primaries = new Map();
+  const families = new Set();
+  const byStudent = new Map();
+  function recordContact(kind, value, row) {
+    if (!value) return;
+    const key = kind + ':' + value;
+    if (!contacts.has(key)) contacts.set(key, { kind, families: new Set(), records: [] });
+    const group = contacts.get(key);
+    group.families.add(row.familyId);
+    group.records.push(row.id);
+  }
+  function index(row, email, phone, country) {
+    recordContact('email', email?.trim().toLowerCase(), row);
+    const digits = phone?.replace(/\D/g, '');
+    if (digits) recordContact('phone', (country || 'NG') + ':' + digits, row);
+  }
+  for (const s of students) {
+    byStudent.set(s.id, s.familyId);
+    if (!s.familyId) issues.push({ type: 'missing_family', studentId: s.id });
+    else families.add(s.familyId);
+    index(s, s.parentEmail, s.parentPhone, s.parentPhoneCountryCode);
+  }
+  for (const g of guardians) {
+    families.add(g.familyId);
+    if (g.isPrimary && g.isActive) primaries.set(g.familyId, (primaries.get(g.familyId) || 0) + 1);
+    if (g.needsReview) issues.push({ type: 'guardian_review', familyId: g.familyId, guardianId: g.id });
+    index(g, g.email, g.phone, g.phoneCountryCode);
+  }
+  for (const familyId of families) {
+    const count = primaries.get(familyId) || 0;
+    if (count !== 1) issues.push({ type: 'primary_count', familyId, count });
+  }
+  for (const { kind, families: owners, records } of contacts.values()) {
+    if (owners.size > 1 || (owners.has(null) && records.length > 1)) {
+      issues.push({ type: 'shared_' + kind, familyIds: [...owners], recordIds: records });
+    }
+  }
+  for (const r of receipts) {
+    if (byStudent.get(r.studentId) !== r.familyId) {
+      issues.push({ type: 'receipt_owner_check', receiptId: r.id, studentId: r.studentId, familyId: r.familyId });
+    }
+  }
+  return { mode: 'preview', students: students.length, guardians: guardians.length, issues };
 }
 
-async function ensurePrimaryGuardian(familyId, student) {
-  const email = normalizeEmail(student.parentEmail);
-  const phone = normalizePhone(student.parentPhone);
-  const countryCode = student.parentPhoneCountryCode || 'NG';
-
-  const existing = await prisma.parentGuardian.findFirst({
-    where: {
-      familyId,
-      OR: [
-        ...(email ? [{ emailNormalized: email }] : []),
-        ...(phone ? [{ phoneNormalized: phone, phoneCountryCode: countryCode }] : []),
-      ],
-    },
-  });
-
-  if (existing) {
-    if (!existing.isPrimary) {
-      const primary = await prisma.parentGuardian.findFirst({
-        where: { familyId, isPrimary: true },
+async function main() {
+  if (process.argv.length > 2) throw new Error('Preview only. No changes can be applied.');
+  const db = new PrismaClient();
+  try {
+    const report = await db.$transaction(async tx => {
+      await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+      const students = await tx.student.findMany({ select: {
+        id: true, familyId: true, parentEmail: true, parentPhone: true, parentPhoneCountryCode: true,
+      }, orderBy: { id: 'asc' } });
+      const guardians = await tx.parentGuardian.findMany({ select: {
+        id: true, familyId: true, email: true, phone: true, phoneCountryCode: true,
+        isPrimary: true, isActive: true, needsReview: true,
+      }, orderBy: { id: 'asc' } });
+      const receipts = await tx.enrollmentPaymentRecord.findMany({
+        select: { id: true, familyId: true, studentId: true }, orderBy: { id: 'asc' },
       });
-      if (!primary) {
-        await prisma.parentGuardian.update({
-          where: { id: existing.id },
-          data: { isPrimary: true },
-        });
-      }
-    }
-    return existing.id;
+      return previewFamilies(students, guardians, receipts);
+    }, { isolationLevel: 'RepeatableRead', timeout: 60000 });
+    console.log(JSON.stringify(report, null, 2));
+  } finally {
+    await db.$disconnect();
   }
-
-  const hasPrimary = await prisma.parentGuardian.findFirst({
-    where: { familyId, isPrimary: true },
-  });
-
-  const guardian = await prisma.parentGuardian.create({
-    data: {
-      familyId,
-      firstName: 'Parent',
-      lastName: 'Guardian',
-      email: student.parentEmail || null,
-      emailNormalized: email || null,
-      phone: student.parentPhone || null,
-      phoneNormalized: phone || null,
-      phoneCountryCode: student.parentPhone ? countryCode : null,
-      relationship: 'PARENT',
-      isPrimary: !hasPrimary,
-      isActive: true,
-      needsReview: true,
-    },
-  });
-
-  return guardian.id;
 }
 
-async function backfillFamilies() {
-  console.log('Starting family backfill...');
-
-  const students = await prisma.student.findMany({
-    where: {
-      OR: [
-        { familyId: null },
-        { familyId: { not: null } },
-      ],
-    },
-    orderBy: { createdAt: 'asc' },
-  });
-
-  const parent = new Map();
-  const studentById = new Map(students.map((student) => [student.id, student]));
-  const keyOwner = new Map();
-
-  const find = (id) => {
-    if (!parent.has(id)) parent.set(id, id);
-    const current = parent.get(id);
-    if (current === id) return id;
-    const root = find(current);
-    parent.set(id, root);
-    return root;
-  };
-
-  const union = (left, right) => {
-    const leftRoot = find(left);
-    const rightRoot = find(right);
-    if (leftRoot !== rightRoot) parent.set(rightRoot, leftRoot);
-  };
-
-  for (const student of students) {
-    const keys = contactKeysForStudent(student);
-    if (keys.length === 0) continue;
-
-    find(student.id);
-    for (const key of keys) {
-      const existingOwner = keyOwner.get(key);
-      if (existingOwner) {
-        union(existingOwner, student.id);
-      } else {
-        keyOwner.set(key, student.id);
-      }
-    }
-  }
-
-  const groups = new Map();
-  for (const studentId of parent.keys()) {
-    const root = find(studentId);
-    if (!groups.has(root)) groups.set(root, []);
-    groups.get(root).push(studentById.get(studentId));
-  }
-
-  let linkedStudents = 0;
-  let createdOrEnsuredGroups = 0;
-
-  for (const groupStudents of groups.values()) {
-    const familyId = await findOrCreateFamilyForGroup(groupStudents);
-    await ensurePrimaryGuardian(familyId, groupStudents[0]);
-
-    for (const student of groupStudents) {
-      if (student.familyId !== familyId) {
-        await prisma.student.update({
-          where: { id: student.id },
-          data: { familyId },
-        });
-        linkedStudents += 1;
-      }
-    }
-
-    createdOrEnsuredGroups += 1;
-  }
-
-  console.log(`Family backfill complete. Groups processed: ${createdOrEnsuredGroups}. Students linked: ${linkedStudents}.`);
-}
-
-backfillFamilies()
-  .catch((error) => {
-    console.error('Family backfill failed:', error);
-    process.exit(1);
-  })
-  .finally(async () => {
-    await prisma.$disconnect();
-  });
+module.exports = { previewFamilies };
+if (require.main === module) main().catch(error => {
+  console.error('Household preview failed.', error.code || error.message);
+  process.exitCode = 1;
+});

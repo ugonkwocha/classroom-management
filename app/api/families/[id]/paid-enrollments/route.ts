@@ -46,7 +46,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         include: { guardians: { orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }] } },
       });
 
-      if (!family) throw new Error('Family not found');
+      if (!family || family.isArchived) throw new Error('Select an active family');
       const records = [];
 
       for (const child of children) {
@@ -92,7 +92,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return { family, records };
     });
 
-    const primaryGuardian = result.family.guardians.find((guardian) => guardian.isPrimary) || result.family.guardians[0];
+    const primaryGuardian = result.family.guardians.find((guardian) => guardian.isPrimary && guardian.isActive && !guardian.needsReview);
     const crmResult = await syncPaidCustomerToCrm({
       parentEmail: primaryGuardian?.email,
       parentPhone: primaryGuardian?.phone,

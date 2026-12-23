@@ -239,6 +239,7 @@ export interface PricingConfig {
 
 export interface ParentGuardian {
   id: string;
+  userId?: string | null;
   familyId: string;
   firstName: string;
   lastName: string;

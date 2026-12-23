@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Family, Student } from '@/types';
+import { Family, ParentGuardian, Student } from '@/types';
 import { useFamilies, useStudents } from '@/lib/hooks';
 import { useAuth } from '@/lib/hooks/useAuth';
 import { fetchWithAuth } from '@/lib/fetch-with-auth';
@@ -60,6 +60,7 @@ export function FamiliesManagement() {
     phoneCountryCode: 'NG',
     relationship: 'PARENT',
   });
+  const [editingGuardian, setEditingGuardian] = useState<ParentGuardian>();
   const [editFormData, setEditFormData] = useState({
     displayName: '',
     firstName: '',
@@ -83,7 +84,8 @@ export function FamiliesManagement() {
     mutate,
   } = useFamilies(debouncedSearch);
   const { students, addStudent } = useStudents();
-  const { hasPermission } = useAuth();
+  const { user, hasPermission } = useAuth();
+  const canReview = user?.role === 'ADMIN' || user?.role === 'SUPERADMIN';
 
   const canCreate = hasPermission(PERMISSIONS.CREATE_FAMILY);
   const canEdit = hasPermission(PERMISSIONS.UPDATE_FAMILY);
@@ -135,7 +137,10 @@ export function FamiliesManagement() {
     0
   );
   const linkedStudents = families.reduce((total, family) => total + (family.students?.length || 0), 0);
-  const emptyFamilies = families.filter((family) => (family.students?.length || 0) === 0).length;
+  const emptyFamilyIds = families
+    .filter(family => !family.isArchived && !family.students?.length && !family.guardians.some(g => g.needsReview || g.userId))
+    .map(family => family.id);
+  const emptyFamilies = emptyFamilyIds.length;
   const needsReview = families.filter((family) =>
     family.guardians.some((guardian) => guardian.needsReview)
   ).length;
@@ -143,7 +148,7 @@ export function FamiliesManagement() {
   const familyOptions = useMemo(
     () =>
       families
-        .filter((family) => family.id !== selectedFamily?.id)
+        .filter((family) => family.id !== selectedFamily?.id && !family.isArchived)
         .map((family) => ({ value: family.id, label: family.displayName })),
     [families, selectedFamily?.id]
   );
@@ -183,8 +188,8 @@ export function FamiliesManagement() {
     }
   };
 
-  const openEditFamily = (family: Family) => {
-    const primary = getPrimaryGuardian(family);
+  const openEditFamily = (family: Family, primary = getPrimaryGuardian(family)) => {
+    setEditingGuardian(primary);
     setEditFormData({
       displayName: family.displayName,
       firstName: primary?.firstName || '',
@@ -203,26 +208,39 @@ export function FamiliesManagement() {
     if (!selectedFamily) return;
 
     try {
+      const { displayName, ...fields } = editFormData;
+      const changes = editingGuardian && Object.fromEntries(
+        Object.entries(fields).filter(([key, value]) => {
+          const prior = editingGuardian[key as keyof ParentGuardian] ?? (key === 'phoneCountryCode' ? 'NG' : '');
+          return prior !== value;
+        })
+      );
       const updated = await updateFamily(selectedFamily.id, {
-        displayName: editFormData.displayName,
-        guardians: [
-          {
-            firstName: editFormData.firstName,
-            lastName: editFormData.lastName,
-            email: editFormData.email || null,
-            phone: editFormData.phone || null,
-            phoneCountryCode: editFormData.phoneCountryCode,
-            relationship: editFormData.relationship,
-            isPrimary: true,
-            isActive: true,
-            needsReview: false,
-          },
-        ],
+        displayName,
+        ...(editingGuardian && changes && Object.keys(changes).length ? {
+          guardians: [{ id: editingGuardian.id, updatedAt: editingGuardian.updatedAt, ...changes }],
+        } : {}),
       });
       setSelectedFamily(updated);
       setIsEditingFamily(false);
     } catch (error) {
       alert(error instanceof Error ? error.message : 'Failed to update family');
+    }
+  };
+
+  const confirmGuardianAction = async (guardian: ParentGuardian, verify: boolean) => {
+    if (!selectedFamily) return;
+    const name = formatGuardianName(guardian.firstName, guardian.lastName);
+    const prompt = verify
+      ? `Have you independently verified ${name}’s identity and authority to access this family? This can enable parent access.`
+      : `Make ${name} the primary guardian for all children in this family?`;
+    if (!window.confirm(prompt)) return;
+    try {
+      setSelectedFamily(await updateFamily(selectedFamily.id, verify
+        ? { verifiedGuardian: { id: guardian.id, updatedAt: guardian.updatedAt } }
+        : { primaryGuardianId: guardian.id }));
+    } catch (error) {
+      alert(error instanceof Error ? error.message : 'Failed to update guardian');
     }
   };
 
@@ -262,10 +280,11 @@ export function FamiliesManagement() {
   };
 
   const handleDeleteEmptyFamilies = async () => {
-    if (!window.confirm(`Delete ${emptyFamilies} empty famil${emptyFamilies === 1 ? 'y' : 'ies'}? This cannot be undone.`)) return;
+    if (!window.confirm(`Delete up to ${emptyFamilies} empty families in this list? Financial records will be kept. This cannot be undone.`)) return;
 
     try {
-      await deleteEmptyFamilies();
+      const result = await deleteEmptyFamilies(emptyFamilyIds);
+      if (result.deletedFamilies !== emptyFamilies) alert('Some records have linked data and were kept.');
       setSelectedFamily(null);
     } catch (error) {
       alert(error instanceof Error ? error.message : 'Failed to delete empty families');
@@ -274,10 +293,11 @@ export function FamiliesManagement() {
 
   const handleMoveStudent = async (studentId: string) => {
     const destinationFamilyId = moveSelections[studentId];
-    if (!destinationFamilyId) return;
+    if (!destinationFamilyId || !selectedFamily) return;
+    if (!window.confirm('Move this learner and change which family can access their records?')) return;
 
     try {
-      await moveStudentToFamily(studentId, destinationFamilyId);
+      await moveStudentToFamily(studentId, destinationFamilyId, selectedFamily.id);
       await mutate();
       setSelectedFamily((family) =>
         family
@@ -426,12 +446,12 @@ export function FamiliesManagement() {
                         <Button type="button" variant="outline" size="sm" onClick={() => setSelectedFamily(family)}>
                           View
                         </Button>
-                        {canEdit && (
+                        {canEdit && !family.isArchived && (
                           <Button type="button" variant="outline" size="sm" onClick={() => openEditFamily(family)}>
                             Edit
                           </Button>
                         )}
-                        {canDelete && (
+                        {canDelete && emptyFamilyIds.includes(family.id) && (
                           <Button type="button" variant="danger" size="sm" onClick={() => handleDelete(family)}>
                             Delete
                           </Button>
@@ -507,44 +527,56 @@ export function FamiliesManagement() {
           isEditingFamily ? (
             <form onSubmit={handleUpdateFamily} className="space-y-4">
               <Input
+                aria-label="Family Display Name"
                 label="Family Display Name"
                 required
                 value={editFormData.displayName}
                 onChange={(event) => setEditFormData({ ...editFormData, displayName: event.target.value })}
               />
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Input
-                  label="Primary Guardian First Name"
-                  required
-                  value={editFormData.firstName}
-                  onChange={(event) => setEditFormData({ ...editFormData, firstName: event.target.value })}
-                />
-                <Input
-                  label="Primary Guardian Last Name"
-                  required
-                  value={editFormData.lastName}
-                  onChange={(event) => setEditFormData({ ...editFormData, lastName: event.target.value })}
-                />
-              </div>
-              <Input
-                label="Primary Guardian Email"
-                type="email"
-                value={editFormData.email}
-                onChange={(event) => setEditFormData({ ...editFormData, email: event.target.value })}
-              />
-              <PhoneInput
-                label="Primary Guardian Phone"
-                value={editFormData.phone}
-                countryCode={editFormData.phoneCountryCode}
-                onCountryCodeChange={(phoneCountryCode) => setEditFormData({ ...editFormData, phoneCountryCode })}
-                onChange={(phone) => setEditFormData({ ...editFormData, phone })}
-              />
-              <Select
-                label="Relationship"
-                value={editFormData.relationship}
-                onChange={(event) => setEditFormData({ ...editFormData, relationship: event.target.value })}
-                options={relationshipOptions}
-              />
+              {editingGuardian && (
+                <fieldset className="space-y-4">
+                  <legend className="text-sm font-bold text-slate-800">
+                    {editingGuardian.isPrimary ? 'Primary guardian' : 'Guardian'} · {formatGuardianName(editingGuardian.firstName, editingGuardian.lastName)}
+                  </legend>
+                  <p className="text-sm text-slate-600">Changing contact details pauses this guardian’s portal access until an administrator verifies them.</p>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Input
+                      aria-label="Guardian First Name"
+                      label="Guardian First Name"
+                      required
+                      value={editFormData.firstName}
+                      onChange={(event) => setEditFormData({ ...editFormData, firstName: event.target.value })}
+                    />
+                    <Input
+                      aria-label="Guardian Last Name"
+                      label="Guardian Last Name"
+                      required
+                      value={editFormData.lastName}
+                      onChange={(event) => setEditFormData({ ...editFormData, lastName: event.target.value })}
+                    />
+                  </div>
+                  <Input
+                    aria-label="Guardian Email"
+                    label="Guardian Email"
+                    type="email"
+                    value={editFormData.email}
+                    onChange={(event) => setEditFormData({ ...editFormData, email: event.target.value })}
+                  />
+                  <PhoneInput
+                    label="Guardian Phone"
+                    value={editFormData.phone}
+                    countryCode={editFormData.phoneCountryCode}
+                    onCountryCodeChange={(phoneCountryCode) => setEditFormData({ ...editFormData, phoneCountryCode })}
+                    onChange={(phone) => setEditFormData({ ...editFormData, phone })}
+                  />
+                  <Select
+                    label="Relationship"
+                    value={editFormData.relationship}
+                    onChange={(event) => setEditFormData({ ...editFormData, relationship: event.target.value })}
+                    options={relationshipOptions}
+                  />
+                </fieldset>
+              )}
               <div className="flex gap-3 border-t border-slate-200 pt-4">
                 <Button type="submit" className="flex-1">
                   <FiSave className="h-4 w-4" />
@@ -563,12 +595,12 @@ export function FamiliesManagement() {
                   <p className="mt-1 text-sm text-slate-500">Update guardian details or add a child directly to this family.</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {canEdit && (
+                  {canEdit && !selectedFamily.isArchived && (
                     <Button type="button" variant="outline" onClick={() => openEditFamily(selectedFamily)}>
                       Edit Family
                     </Button>
                   )}
-                  {canCreate && (
+                  {canCreate && !selectedFamily.isArchived && (
                     <Button
                       type="button"
                       onClick={() => {
@@ -603,8 +635,19 @@ export function FamiliesManagement() {
                       </div>
                       {guardian.needsReview && (
                         <p className="mt-3 rounded-xl border border-amber-100 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-700">
-                          Needs name/contact review from migrated data
+                          Pending review · parent access paused
                         </p>
+                      )}
+                      {!selectedFamily.isArchived && (
+                        <div className="mt-3 flex flex-wrap gap-3 text-sm font-semibold text-blue-800">
+                          {canEdit && <button type="button" onClick={() => openEditFamily(selectedFamily, guardian)}>Edit guardian</button>}
+                          {canReview && guardian.isActive && guardian.needsReview && (
+                            <button type="button" onClick={() => confirmGuardianAction(guardian, true)}>Verify guardian</button>
+                          )}
+                          {canReview && guardian.isActive && !guardian.needsReview && !guardian.isPrimary && (
+                            <button type="button" onClick={() => confirmGuardianAction(guardian, false)}>Make primary</button>
+                          )}
+                        </div>
                       )}
                     </div>
                   ))}
@@ -620,7 +663,7 @@ export function FamiliesManagement() {
                         <p className="font-bold text-slate-950">{student.firstName} {student.lastName}</p>
                         <p className="text-sm text-slate-500">{student.email || 'No student email'}</p>
                       </div>
-                      {canEdit && (
+                      {canEdit && !selectedFamily.isArchived && (
                         <div className="flex min-w-0 gap-2 sm:w-80">
                           <select
                             value={moveSelections[student.id] || ''}
@@ -647,7 +690,7 @@ export function FamiliesManagement() {
                 </div>
               </section>
 
-              {canMerge && (
+              {canMerge && !selectedFamily.isArchived && (
                 <section className="rounded-2xl border border-blue-100 bg-blue-50 p-4">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
                     <div className="flex-1">

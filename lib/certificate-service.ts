@@ -87,14 +87,14 @@ export async function getCertificateRoster(classId: string) {
 export function resolveCertificateRecipients(student: {
   email: string | null;
   parentEmail: string | null;
-  family: { guardians: Array<{ firstName: string; lastName: string; email: string | null; isPrimary: boolean; isActive: boolean }> } | null;
+  family: { isArchived?: boolean; guardians: Array<{ needsReview?: boolean; firstName: string; lastName: string; email: string | null; isPrimary: boolean; isActive: boolean }> } | null;
 }) {
   const recipients: Array<{ email: string; name: string; role: 'parent' | 'student' }> = [];
-  const guardians = student.family?.guardians || [];
+  const guardians = student.family?.isArchived ? [] : (student.family?.guardians || []).filter(g => !g.needsReview);
   const primary = guardians.find((guardian) => guardian.isPrimary && guardian.isActive && guardian.email)
     || guardians.find((guardian) => guardian.isActive && guardian.email);
   if (primary?.email) recipients.push({ email: primary.email, name: `${primary.firstName} ${primary.lastName}`.trim(), role: 'parent' });
-  else if (student.parentEmail) recipients.push({ email: student.parentEmail, name: 'Parent/Guardian', role: 'parent' });
+  else if (!student.family && student.parentEmail) recipients.push({ email: student.parentEmail, name: 'Parent/Guardian', role: 'parent' });
   if (student.email) recipients.push({ email: student.email, name: 'Student', role: 'student' });
 
   const seen = new Set<string>();

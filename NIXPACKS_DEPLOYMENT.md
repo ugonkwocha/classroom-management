@@ -17,7 +17,7 @@ Nixpacks is more efficient than Docker for Coolify deployments because it:
 
 Your app is **FULLY COMPATIBLE** with Nixpacks:
 
-- ✅ Node.js 18+ detected from `.nvmrc`
+- ✅ Node.js 22 detected from `.nvmrc`
 - ✅ Next.js 14 with TypeScript
 - ✅ npm package manager
 - ✅ Prisma ORM with PostgreSQL
@@ -30,7 +30,7 @@ Your app is **FULLY COMPATIBLE** with Nixpacks:
 ## Files Added for Nixpacks
 
 ### `.nvmrc` (Node Version)
-Specifies Node.js 18.17.0 for consistent deployments
+Specifies Node.js 22 for consistent deployments
 
 ### `nixpacks.toml` (Nixpacks Configuration)
 Optimized configuration for Coolify with:
@@ -126,13 +126,13 @@ npm start                  # Starts server
 ```
 ✓ Detected Node.js project
 ✓ Detected Next.js framework
-✓ Reading .nvmrc: Node 18.17.0
+✓ Reading .nvmrc: Node 22
 ✓ Reading nixpacks.toml: Custom config
 ```
 
 ### Phase 2: Environment Setup
 ```
-✓ Installing Node.js 18.17.0
+✓ Installing Node.js 22
 ✓ Installing npm
 ✓ Setting up PostgreSQL client tools
 ```
@@ -195,7 +195,7 @@ If health check fails, deployment is rolled back automatically.
 **Solution**: 
 ```bash
 # Update .nvmrc to supported version
-echo "18.17.0" > .nvmrc
+echo "22" > .nvmrc
 git push origin main
 # Coolify will redeploy
 ```
@@ -279,7 +279,7 @@ Since builds are faster, you can:
 
 ## Deployment Checklist
 
-- [ ] `.nvmrc` file exists with Node 18.17.0
+- [ ] `.nvmrc` file exists with Node 22
 - [ ] `nixpacks.toml` exists and is valid
 - [ ] `package.json` has correct scripts
 - [ ] `npm ci` works locally

@@ -42,7 +42,6 @@ DATABASE_URL=<staging-postgres-url>
 JWT_SECRET=<unique-staging-secret>
 DB_INIT_MODE=migrate
 RUN_DATABASE_SEED=false
-ALLOW_START_WITH_DB_INIT_FAILURE=false
 SEED_ADMIN_EMAIL=admin@9jacodekids.com
 SEED_ADMIN_PASSWORD=<temporary-staging-admin-password>
 EMAIL_PROVIDER=zeptomail
@@ -83,7 +82,6 @@ DATABASE_URL=<production-postgres-url>
 JWT_SECRET=<unique-production-secret>
 DB_INIT_MODE=migrate
 RUN_DATABASE_SEED=false
-ALLOW_START_WITH_DB_INIT_FAILURE=false
 EMAIL_PROVIDER=zeptomail
 EMAIL_FALLBACK_PROVIDER=resend
 ZEPTOMAIL_SEND_MAIL_TOKEN=<production-zeptomail-send-mail-token>
@@ -124,7 +122,7 @@ The send API only confirms that ZeptoMail accepted the email. The webhook is wha
 After each Coolify deployment:
 
 1. Confirm the build completes.
-2. Confirm startup logs show `Database migrations applied successfully`.
+2. Confirm startup logs show `Database migrations applied successfully`. Verify `/api/health` returns HTTP 200. Startup fails on a database error, even with the retired `ALLOW_START_WITH_DB_INIT_FAILURE` flag.
 3. Log in to the app.
 4. Check students, classes, programs, and pricing pages.
 5. For staging only, send one user invite or password reset, then confirm Email Logs show `Zeptomail`.

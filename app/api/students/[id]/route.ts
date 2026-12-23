@@ -116,6 +116,11 @@ export async function PUT(
       );
     }
 
+    if ((data.createFamily || data.familyId && data.familyId !== currentStudent.familyId) &&
+        currentStudent.familyId !== data.fromFamilyId) {
+      return NextResponse.json({ error: 'Review the current family before moving this learner.' }, { status: 409 });
+    }
+
     // Validate uniqueness for student-owned contact fields only. Parent contact
     // details can be shared by siblings.
     const validationErrors: string[] = [];
@@ -174,7 +179,7 @@ export async function PUT(
       const primaryGuardian = getPrimaryGuardian(family);
 
       return tx.student.update({
-        where: { id: id },
+        where: { id, familyId: currentStudent.familyId },
         data: {
           firstName: data.firstName,
           lastName: data.lastName,

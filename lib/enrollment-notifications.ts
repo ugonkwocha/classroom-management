@@ -167,15 +167,15 @@ export async function sendEnrollmentAssignmentNotification(
     };
   }
 
-  const guardianRecipients: NotificationRecipient[] = (student.family?.guardians || [])
-    .filter((guardian) => guardian.isActive && guardian.email?.trim())
+  const guardianRecipients: NotificationRecipient[] = (student.family?.isArchived ? [] : student.family?.guardians || [])
+    .filter((guardian) => guardian.isActive && !guardian.needsReview && guardian.email?.trim())
     .map((guardian) => ({
       email: guardian.email as string,
       name: formatGuardianName(guardian.firstName, guardian.lastName) || 'Parent/Guardian',
       source: 'guardian' as const,
     }));
 
-  const legacyParentRecipient: NotificationRecipient[] = student.parentEmail?.trim()
+  const legacyParentRecipient: NotificationRecipient[] = !student.family && student.parentEmail?.trim()
     ? [{ email: student.parentEmail, name: 'Parent/Guardian', source: 'legacy-parent' as const }]
     : [];
 

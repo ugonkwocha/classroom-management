@@ -22,3 +22,8 @@ node_modules
 *~
 .prettierignore
 README.md
+.env.*
+tmp
+output
+storage
+*.tsbuildinfo

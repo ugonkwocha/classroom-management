@@ -101,7 +101,7 @@ export async function ensurePaidFamily(
       include: { guardians: { orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }] } },
     });
 
-    if (!family) throw new Error('Selected family was not found');
+    if (!family || family.isArchived) throw new Error('Select an active family');
     return family;
   }
 
@@ -132,7 +132,7 @@ export async function ensurePaidFamily(
         include: { guardians: { orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }] } },
       });
 
-  if (matched) return matched;
+  if (matched) throw new Error('This contact already belongs to a family. Review the match and select a family explicitly.');
 
   return tx.family.create({
     data: {
@@ -174,7 +174,7 @@ export async function ensurePaidStudent(
 
   if (existing) return existing;
 
-  const primaryGuardian = family.guardians?.find((guardian) => guardian.isPrimary) || family.guardians?.[0];
+  const primaryGuardian = family.guardians?.find((guardian) => guardian.isPrimary && guardian.isActive);
 
   return tx.student.create({
     data: {

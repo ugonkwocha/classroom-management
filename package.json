@@ -12,7 +12,10 @@
     "db:migrate:deploy": "prisma migrate deploy",
     "db:push": "prisma db push",
     "db:seed-admin": "node scripts/seed-admin.js",
-    "db:seed": "prisma db seed"
+    "db:seed": "prisma db seed",
+    "families:preview": "node scripts/backfill-families.js",
+    "check": "prisma validate && tsc --noEmit && npm run lint && npm test",
+    "test:recovery": "bash scripts/rehearse-recovery.sh"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",
@@ -21,7 +24,7 @@
     "date-fns": "^2.30.0",
     "framer-motion": "^12.40.0",
     "jsonwebtoken": "^9.0.3",
-    "next": "^16.3.3",
+    "next": "^16.5.3",
     "otpauth": "^9.4.1",
     "pdf-lib": "^1.17.1",
     "prisma": "^6.19.3",
@@ -41,7 +44,8 @@
     "@types/react-dom": "^19.2.3",
     "autoprefixer": "^10.5.0",
     "eslint": "^9.39.1",
-    "eslint-config-next": "^16.3.3",
+    "eslint-config-next": "^16.5.3",
+    "playwright-core": "1.66.1",
     "postcss": "^8.5.26",
     "tailwindcss": "^3.4.19",
     "ts-node": "^10.9.2",
@@ -53,6 +57,12 @@
   },
   "overrides": {
     "deepmerge-ts": "8.0.2",
-    "postcss": "$postcss"
+    "postcss": "$postcss",
+    "@prisma/config": {
+      "effect": "3.22.6"
+    }
+  },
+  "engines": {
+    "node": "22.x"
   }
 }

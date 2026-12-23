@@ -21,38 +21,34 @@ export async function PUT(
   }
 
   try {
-    const { familyId } = await request.json();
-    const family = familyId
-      ? await prisma.family.findUnique({
-          where: { id: familyId },
-          include: { guardians: { orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }] } },
-        })
-      : null;
-
-    if (familyId && !family) {
-      return NextResponse.json({ error: 'Family not found' }, { status: 404 });
+    const { familyId, fromFamilyId } = await request.json();
+    if (familyId !== null && (typeof familyId !== 'string' || !familyId.trim())) {
+      return NextResponse.json({ error: 'Choose a destination family' }, { status: 400 });
     }
-
-    const primary = family?.guardians.find((guardian) => guardian.isPrimary) || family?.guardians[0] || null;
-    const student = await prisma.student.update({
-      where: { id: id },
-      data: {
-        familyId: familyId || null,
-        ...(primary ? primaryGuardianLegacyData(primary) : {}),
-      },
-      include: {
-        ...studentFamilyInclude,
-        enrollments: {
-          include: {
-            class: true,
-            program: true,
-          },
+    return await prisma.$transaction(async tx => {
+      const student = await tx.student.findUnique({ where: { id } });
+      if (!student) return NextResponse.json({ error: 'Student not found' }, { status: 404 });
+      if (student.familyId !== fromFamilyId) {
+        return NextResponse.json({ error: 'Family link changed. Reload the student.' }, { status: 409 });
+      }
+      const family = familyId ? await tx.family.findUnique({
+        where: { id: familyId }, include: { guardians: true },
+      }) : null;
+      if (familyId && (!family || family.isArchived)) {
+        return NextResponse.json({ error: 'Select an active family' }, { status: 409 });
+      }
+      const primary = family?.guardians.find(g => g.isPrimary && g.isActive);
+      const updated = await tx.student.update({
+        where: { id, familyId: student.familyId },
+        data: { familyId, ...primaryGuardianLegacyData(primary) },
+        include: {
+          ...studentFamilyInclude,
+          enrollments: { include: { class: true, program: true } },
+          courseHistory: true,
         },
-        courseHistory: true,
-      },
-    });
-
-    return NextResponse.json(student);
+      });
+      return NextResponse.json(updated);
+    }, { isolationLevel: 'Serializable' });
   } catch (error) {
     console.error('Error updating student family:', error);
     return NextResponse.json({ error: 'Failed to update student family' }, { status: 500 });

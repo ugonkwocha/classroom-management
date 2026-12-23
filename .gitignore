@@ -37,3 +37,11 @@ yarn-error.log*
 next-env.d.ts
 
 /lib/generated/prisma
+
+# Local rehearsals, generated reports and private uploads
+/tmp/
+/storage/
+/output/Phase-1/*.tar.gz
+/output/Phase-1/*.tar.gz.sha256
+.env.*
+!.env.example

@@ -272,7 +272,10 @@ export function StudentForm({
       });
     }
 
+    const moving = initialData?.familyId && initialData.familyId !== selectedFamilyId;
+    if (moving && !window.confirm('Change which family can access this learner’s records?')) return;
     await onSubmit({
+      ...(initialData && { fromFamilyId: initialData.familyId ?? null }),
       firstName: formData.firstName,
       lastName: formData.lastName,
       email: formData.email || undefined,

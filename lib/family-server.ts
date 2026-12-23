@@ -14,6 +14,15 @@ type GuardianInput = {
   needsReview?: boolean;
 };
 
+// A household with a payment, account or open review is not an empty record.
+export const emptyFamilyFilter = {
+  isArchived: false,
+  students: { none: {} },
+  guardians: { none: { OR: [{ userId: { not: null } }, { needsReview: true }] } },
+  confirmedRegistrationImports: { none: {} },
+  paymentRecords: { none: {} },
+};
+
 export const familyInclude = {
   guardians: {
     orderBy: [
@@ -54,7 +63,6 @@ export const studentFamilyInclude = {
 export function getPrimaryGuardian<T extends { guardians?: GuardianInput[] }>(family?: T | null) {
   return family?.guardians?.find((guardian) => guardian.isPrimary && guardian.isActive !== false)
     || family?.guardians?.find((guardian) => guardian.isActive !== false)
-    || family?.guardians?.[0]
     || null;
 }
 
@@ -77,6 +85,7 @@ export function normalizeGuardianInput(guardian: GuardianInput) {
 }
 
 export function primaryGuardianLegacyData(guardian: GuardianInput | null | undefined) {
+  if (guardian?.needsReview || guardian?.isActive === false) guardian = null;
   return {
     parentEmail: guardian?.email || null,
     parentPhone: guardian?.phone || null,
@@ -91,7 +100,7 @@ export async function ensureFamilyForStudentInput(data: any, tx: typeof prisma =
       include: { guardians: { orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }] } },
     });
 
-    if (!family) {
+    if (!family || family.isArchived) {
       throw new Error('Selected family was not found');
     }
 

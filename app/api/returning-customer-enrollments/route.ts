@@ -4,6 +4,7 @@ import prisma from '@/lib/prisma';
 import { getActiveSessionUser } from '@/lib/auth';
 import { checkPermission, PERMISSIONS } from '@/lib/permissions';
 import { normalizeEmail, normalizePhone, buildFamilyDisplayName } from '@/lib/family-utils';
+import { editGuardian } from '@/lib/family-edit';
 import { normalizeGuardianInput, primaryGuardianLegacyData } from '@/lib/family-server';
 import { ensureConfirmedEnrollment, requireText, toOptionalText } from '@/lib/paid-registration-utils';
 import { syncPaidCustomerToCrm } from '@/lib/fluent-crm-sync';
@@ -163,17 +164,11 @@ export async function POST(request: NextRequest) {
           : family.guardians.find((item) => item.isPrimary) || family.guardians[0];
         if (!primaryGuardian) throw new Error('The selected family does not have a guardian');
 
+        if (!primaryGuardian.isActive) throw new Error('Choose an active guardian');
         if (changedGuardianFields.length > 0) {
-          const next = normalizeGuardianInput({
-            ...primaryGuardian,
-            ...Object.fromEntries(changedGuardianFields.map((field) => [field, guardian[field as keyof GuardianInput]])),
-            isPrimary: primaryGuardian.isPrimary,
-            isActive: primaryGuardian.isActive,
-          });
-          primaryGuardian = await tx.parentGuardian.update({ where: { id: primaryGuardian.id }, data: next });
-          await tx.student.updateMany({
-            where: { familyId: family.id },
-            data: primaryGuardianLegacyData(primaryGuardian),
+          primaryGuardian = await editGuardian(tx, primaryGuardian, {
+            id: primaryGuardian.id,
+            ...Object.fromEntries(changedGuardianFields.map(field => [field, guardian[field as keyof GuardianInput]])),
           });
         }
       } else {
@@ -246,7 +241,7 @@ export async function POST(request: NextRequest) {
             isReturningStudent: Boolean(input.fromWordPressHistory),
             paymentStatus: 'CONFIRMED',
             familyId: family.id,
-            ...primaryGuardianLegacyData(primaryGuardian),
+            ...primaryGuardianLegacyData(primaryGuardian.isPrimary ? primaryGuardian : family.guardians.find(g => g.isPrimary)),
           },
         });
         resolvedStudents.set(key, created);
@@ -287,8 +282,8 @@ export async function POST(request: NextRequest) {
           source: 'RETURNING_CUSTOMER',
           parentFirstName: primaryGuardian.firstName,
           parentLastName: primaryGuardian.lastName,
-          parentEmail: primaryGuardian.email,
-          parentPhone: primaryGuardian.phone,
+          parentEmail: primaryGuardian.needsReview ? null : primaryGuardian.email,
+          parentPhone: primaryGuardian.needsReview ? null : primaryGuardian.phone,
           parentPhoneCountryCode: primaryGuardian.phoneCountryCode,
           programId,
           defaultBatch: normalizedEnrollments[0].batchNumber,
@@ -360,8 +355,8 @@ export async function POST(request: NextRequest) {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }));
 
     const crmResult = await syncPaidCustomerToCrm({
-      parentEmail: result.guardian.email,
-      parentPhone: result.guardian.phone,
+      parentEmail: result.guardian.needsReview ? null : result.guardian.email,
+      parentPhone: result.guardian.needsReview ? null : result.guardian.phone,
       parentFirstName: result.guardian.firstName,
       parentLastName: result.guardian.lastName,
       paidTags: result.paidTags,
@@ -378,7 +373,7 @@ export async function POST(request: NextRequest) {
     ]);
 
     let confirmation = { success: false, skipped: true, error: null as string | null };
-    if (sendConfirmation && result.guardian.email) {
+    if (sendConfirmation && !result.guardian.needsReview && result.guardian.email) {
       try {
         const sent = await sendPaidEnrollmentConfirmation(result.registrationImport.id, sessionUser.userId);
         confirmation = { success: sent.success, skipped: false, error: sent.error };

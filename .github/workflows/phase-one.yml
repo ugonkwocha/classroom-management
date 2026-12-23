@@ -1,0 +1,93 @@
+name: Household integrity and recovery
+
+on:
+  push:
+    branches: [develop]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      EMAIL_PROVIDER: disabled
+      DATABASE_URL: postgresql://localhost:1/build_only
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Check that local secrets are excluded
+        run: |
+          if git ls-files --error-unmatch .env >/dev/null 2>&1; then
+            echo "Remove the local environment file from the index."
+            exit 1
+          fi
+      - run: npm ci --include=dev
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npx prisma generate
+      - run: npm run check
+      - run: npm run build
+      - name: Check migrations, recovery, household edits and two-step login
+        run: |
+          export PATH="$(pg_config --bindir):$PATH"
+          BROWSER_SMOKE=1 npm run test:recovery
+
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build the Linux image
+        run: docker build -t academy-check:"$GITHUB_SHA" .
+      - name: Test two app starts with disposable PostgreSQL and private storage
+        run: |
+          set -eu
+          cleanup() {
+            docker rm -f academy-app academy-postgres >/dev/null 2>&1 || true
+            docker volume rm academy-private >/dev/null 2>&1 || true
+            docker network rm academy-test >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          export JWT_SECRET="$(openssl rand -hex 32)"
+          export DATABASE_URL="postgresql://postgres:$POSTGRES_PASSWORD@academy-postgres:5432/academy_test"
+          docker network create --internal academy-test
+          docker volume create academy-private
+          docker run -d --name academy-postgres --network academy-test \
+            -e POSTGRES_PASSWORD -e POSTGRES_DB=academy_test postgres:16-alpine
+          for attempt in {1..60}; do
+            if docker exec academy-postgres pg_isready -h 127.0.0.1 -U postgres -d academy_test; then break; fi
+            sleep 1
+          done
+          for pass in 1 2; do
+            docker run -d --name academy-app --network academy-test \
+              -v academy-private:/app/storage -e DATABASE_URL -e JWT_SECRET \
+              -e DB_INIT_MODE=migrate -e RUN_DATABASE_SEED=false -e EMAIL_PROVIDER=disabled \
+              -e CERTIFICATE_STORAGE_DIR=/app/storage/certificates \
+              -e PAYMENT_PROOF_STORAGE_DIR=/app/storage/proofs academy-check:"$GITHUB_SHA"
+            for attempt in {1..60}; do
+              if docker exec academy-app curl -fsS http://localhost:3000/api/health >/dev/null 2>&1; then break; fi
+              sleep 1
+            done
+            docker exec academy-app curl -fsS http://localhost:3000/api/health || { docker logs academy-app; exit 1; }
+            docker exec academy-app curl -fsS http://localhost:3000/login >/dev/null
+            docker logs academy-app 2>&1 | grep -F 'Database migrations applied successfully'
+            docker exec -u node academy-app node scripts/backfill-families.js
+            if [ "$pass" = 1 ]; then
+              docker exec -u node academy-app sh -ec 'umask 077; echo sample > "$CERTIFICATE_STORAGE_DIR/check"; echo sample > "$PAYMENT_PROOF_STORAGE_DIR/check"'
+            else
+              docker exec -u node academy-app sh -ec 'grep -qx sample "$CERTIFICATE_STORAGE_DIR/check"; grep -qx sample "$PAYMENT_PROOF_STORAGE_DIR/check"'
+            fi
+            docker rm -f academy-app
+          done
