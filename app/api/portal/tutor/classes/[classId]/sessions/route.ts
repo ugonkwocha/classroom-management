@@ -11,6 +11,7 @@ export async function POST(
 ) {
   const sessionUser = await getActiveSessionUser(request);
   if (!sessionUser) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (sessionUser.role !== 'TUTOR') return NextResponse.json({ error: 'Switch workspaces first.' }, { status: 403 });
 
   try {
     const { classId } = await params;

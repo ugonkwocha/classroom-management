@@ -1,5 +1,7 @@
 'use client';
 
+import { workspaceHome } from '@/lib/workspaces';
+
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -122,8 +124,7 @@ export default function TutorDashboardPage() {
   const [parentVisible, setParentVisible] = useState(true);
   const [studentEntries, setStudentEntries] = useState<Record<string, StudentEntry>>({});
 
-  const isTutor = user?.roleSlugs?.includes('tutor') ?? false;
-  const isInternal = user?.roleSlugs?.some((role) => ['superadmin', 'admin', 'staff'].includes(role)) ?? false;
+  const isTutor = user?.role === 'TUTOR';
   const selectedClass = useMemo(
     () => dashboard?.classes.find((item) => item.id === selectedClassId) || dashboard?.classes[0] || null,
     [dashboard, selectedClassId]
@@ -151,11 +152,11 @@ export default function TutorDashboardPage() {
       return;
     }
     if (!isTutor) {
-      router.replace(isInternal ? '/?tab=dashboard' : '/login');
+      router.replace(workspaceHome(user?.role));
       return;
     }
     void loadDashboard();
-  }, [authLoading, isAuthenticated, isInternal, isTutor, loadDashboard, router]);
+  }, [authLoading, isAuthenticated, user?.role, isTutor, loadDashboard, router]);
 
   useEffect(() => {
     if (selectedClass) setStudentEntries(createStudentEntries(selectedClass.roster));
@@ -254,7 +255,6 @@ export default function TutorDashboardPage() {
             <span className="hidden rounded-full bg-white/10 px-3 py-1 text-xs font-bold text-blue-100 sm:inline">Tutor Portal</span>
           </div>
           <div className="flex items-center gap-2">
-            {isInternal && <Link href="/?tab=dashboard" className="hidden rounded-xl border border-white/15 px-4 py-2 text-sm font-bold hover:bg-white/10 sm:inline-flex">Admin workspace</Link>}
             <ProfileMenu signOut={handleLogout} />
           </div>
         </div>

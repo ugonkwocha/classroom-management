@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { FiArrowLeft, FiDownload, FiLogOut, FiShield } from 'react-icons/fi';
 import { useAuth } from '@/lib/hooks/useAuth';
-import { getAuthenticatedHome } from '@/lib/parent-access';
+import { workspaceHome } from '@/lib/workspaces';
 
 type Status = { enabled: boolean; configured: boolean; required: boolean; enrollmentDeadline: string | null; remainingRecoveryCodes: number; events: { id: string; event: string; createdAt: string }[] };
 const field = 'mt-2 h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-slate-950';
@@ -106,7 +106,7 @@ export default function AccountSecurityPage() {
           </form>}
         </section>
         {status.events.length > 0 && <section className="border-t border-slate-200 py-6"><h2 className="mb-3 text-lg font-bold">Recent security activity</h2><ul className="divide-y divide-slate-200">{status.events.map(event => <li key={event.id} className="flex flex-wrap justify-between gap-2 py-3 text-sm"><span className="capitalize">{event.event.toLowerCase().replace(/_/g, ' ')}</span><time className="text-slate-500">{new Date(event.createdAt).toLocaleString()}</time></li>)}</ul></section>}
-        {!user?.mfaSetupRequired && !codes.length && <Link className="inline-flex items-center gap-2 text-sm text-blue-700" href={getAuthenticatedHome(user?.roleSlugs)}><FiArrowLeft /> Back to dashboard</Link>}
+        {!user?.mfaSetupRequired && !codes.length && <Link className="inline-flex items-center gap-2 text-sm text-blue-700" href={workspaceHome(user?.role)}><FiArrowLeft /> Back to dashboard</Link>}
       </>}
     </div>
     {confirm && <div className="fixed inset-0 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-labelledby="security-confirm-title"><div className="w-full max-w-md space-y-4 rounded-lg bg-white p-6"><h2 id="security-confirm-title" className="text-lg font-bold">{confirm === 'disable' ? 'Disable two-factor authentication?' : 'Replace recovery codes?'}</h2><p className="text-sm text-slate-600">{confirm === 'disable' ? 'Your next login will use only your password.' : 'All previous recovery codes will stop working.'} Other sessions will be signed out.</p><div className="flex gap-3"><button className={`${button} bg-blue-600 text-white`} onClick={() => act(confirm)}>Confirm</button><button className={button} onClick={() => setConfirm(null)}>Cancel</button></div></div></div>}

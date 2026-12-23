@@ -48,7 +48,7 @@ export async function POST(request: NextRequest) {
       const guardians = await tx.parentGuardian.findMany({
         where: {
           isActive: true,
-          needsReview: false,
+          needsReview: false, isPrimary: true,
           family: { isArchived: false },
           OR: [
             { emailNormalized: accessToken!.email },
@@ -116,7 +116,7 @@ export async function POST(request: NextRequest) {
         where: {
           id: { in: guardians.map((guardian) => guardian.id) },
           isActive: true,
-          needsReview: false,
+          needsReview: false, isPrimary: true,
           family: { isArchived: false },
           AND: [
             { OR: [{ userId: null }, { userId: user.id }] },

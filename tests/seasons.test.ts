@@ -31,7 +31,7 @@ describe('configurable seasons', () => {
     expect(() => parseSeasonLabel('a'.repeat(81))).toThrow();
   });
 
-  it.each(['ADMIN', 'STAFF', 'PARENT', 'TUTOR', 'STUDENT'])('blocks %s from creating or changing seasons', async (role) => {
+  it.each(['ADMIN', 'STAFF', 'CUSTOMER_SUPPORT', 'SUPERVISOR', 'PARENT', 'TUTOR', 'STUDENT'])('blocks %s from creating or changing seasons', async (role) => {
     mocks.user.mockResolvedValue({ role });
     expect((await POST(request('POST', { label: 'New season' }))).status).toBe(403);
     expect((await PATCH(request('PATCH', { code: 'SUMMER', label: 'Renamed', isActive: false }))).status).toBe(403);
@@ -45,8 +45,8 @@ describe('configurable seasons', () => {
     expect((await POST(request('POST', { label: 'Test' }))).status).toBe(401);
   });
 
-  it('lets staff load seasons for program forms', async () => {
-    mocks.user.mockResolvedValue({ role: 'STAFF' });
+  it('lets admins load seasons for program forms', async () => {
+    mocks.user.mockResolvedValue({ role: 'ADMIN' });
     mocks.findMany.mockResolvedValue([{ code: 'CHRISTMAS', label: 'Christmas Holiday', isActive: true }]);
     expect((await GET(request('GET'))).status).toBe(200);
   });

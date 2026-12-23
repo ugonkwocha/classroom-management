@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { publicAccountFields, accountView, operationalAccounts } from '@/lib/account-access';
 import prisma from '@/lib/prisma';
 import { getActiveSessionUser } from '@/lib/auth';
 import { checkPermission, PERMISSIONS } from '@/lib/permissions';
@@ -17,21 +18,12 @@ export async function GET(request: NextRequest) {
     checkPermission(sessionUser.role, PERMISSIONS.READ_USERS);
 
     const users = await prisma.user.findMany({
-      where: sessionUser.role === 'SUPERADMIN' ? undefined : { role: 'STAFF' },
-      select: {
-        id: true,
-        email: true,
-        firstName: true,
-        lastName: true,
-        role: true,
-        isActive: true,
-        createdAt: true,
-        updatedAt: true,
-      },
+      where: sessionUser.role === 'SUPERADMIN' ? undefined : { role: { in: operationalAccounts } },
+      select: publicAccountFields,
       orderBy: { createdAt: 'desc' },
     });
 
-    return NextResponse.json(users);
+    return NextResponse.json(users.map(accountView));
   } catch (error: any) {
     if (error.message.includes('does not have permission')) {
       return NextResponse.json(

@@ -17,7 +17,7 @@ function canManageInvitation(
   }
 
   if (sessionRole === 'ADMIN') {
-    return invitation.role === 'STAFF' && invitation.invitedById === sessionUserId;
+    return ['STAFF', 'CUSTOMER_SUPPORT', 'SUPERVISOR', 'TUTOR'].includes(invitation.role);
   }
 
   return false;
@@ -56,7 +56,7 @@ export async function PATCH(
     }
 
     const revokedInvitation = await prisma.userInvitation.update({
-      where: { id: id },
+      where: { id, status: 'PENDING' },
       data: { status: 'REVOKED' },
       select: {
         id: true,

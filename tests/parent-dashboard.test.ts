@@ -119,7 +119,7 @@ describe('parent dashboard view model', () => {
     };
 
     const result = buildParentDashboardViewModel([
-      { id: 'guardian-1', firstName: 'Ada', lastName: 'Okafor', family },
+      { id: 'guardian-1', isPrimary: true, firstName: 'Ada', lastName: 'Okafor', family },
       { id: 'guardian-2', firstName: 'Ada', lastName: 'Okafor', family },
     ]);
 

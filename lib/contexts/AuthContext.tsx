@@ -74,6 +74,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  useEffect(() => {
+    const refreshWorkspace = (event: StorageEvent) => {
+      if (event.key === 'academyWorkspaceChanged') window.location.reload();
+    };
+    window.addEventListener('storage', refreshWorkspace);
+    return () => window.removeEventListener('storage', refreshWorkspace);
+  }, []);
+
   // Initialize auth state on mount only
   useEffect(() => {
     refreshUser(true);

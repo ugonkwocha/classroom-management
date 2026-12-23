@@ -1,26 +1,25 @@
 'use client';
 
+import { roleLabel, operationalRoles } from '@/lib/workspaces';
 import { User } from '@/types';
 import { Badge } from '@/components/ui';
-import { FiEdit3, FiKey, FiTrash2, FiUser } from 'react-icons/fi';
+import { FiEdit3, FiKey, FiUser } from 'react-icons/fi';
 
 interface UserListProps {
   users: User[];
   onEdit: (user: User) => void;
-  onDelete: (id: string) => void;
+  onChangeAccess: (user: User, action: string) => void;
   onPasswordReset: (user: User) => void;
   canEdit?: boolean;
-  canDelete?: boolean;
   canResetPassword?: (user: User) => boolean;
 }
 
 export function UserList({
   users,
   onEdit,
-  onDelete,
+  onChangeAccess,
   onPasswordReset,
   canEdit = true,
-  canDelete = true,
   canResetPassword = () => false,
 }: UserListProps) {
   if (users.length === 0) {
@@ -63,7 +62,7 @@ export function UserList({
               <td className="px-5 py-4 font-medium text-slate-700">{user.email}</td>
               <td className="px-5 py-4">
                 <Badge variant={user.role === 'SUPERADMIN' ? 'danger' : user.role === 'ADMIN' ? 'warning' : 'primary'}>
-                  {user.role.charAt(0) + user.role.slice(1).toLowerCase()}
+                  {(user.roleSlugs || [user.role]).map(roleLabel).join(' · ')}
                 </Badge>
               </td>
               <td className="px-5 py-4">
@@ -73,7 +72,7 @@ export function UserList({
               </td>
               <td className="px-5 py-4">
                 <div className="flex justify-end gap-2">
-                  {canEdit && (
+                  {canEdit && !['TUTOR', 'PARENT', 'STUDENT'].includes(user.role) && (
                     <button
                       type="button"
                       onClick={() => onEdit(user)}
@@ -94,18 +93,19 @@ export function UserList({
                       <FiKey className="h-4 w-4" />
                     </button>
                   )}
-                  {canDelete && (
-                    <button
-                      type="button"
-                      onClick={() => onDelete(user.id)}
-                      className="rounded-xl border border-rose-100 bg-rose-50 p-2 text-rose-600 transition hover:bg-rose-100"
-                      aria-label={`Delete ${user.firstName} ${user.lastName}`}
-                    >
-                      <FiTrash2 className="h-4 w-4" />
+                  {user.isActive && user.roleSlugs?.includes('customer_support') && (
+                    <button className="rounded-lg border px-3 text-xs font-semibold text-blue-800"
+                      onClick={() => onChangeAccess(user, user.paymentMatching ? 'revokeMatching' : 'grantMatching')}>
+                      {user.paymentMatching ? 'Remove payment matching' : 'Grant payment matching'}
                     </button>
                   )}
-                  {!canEdit && !canDelete && (
-                    <span className="text-xs font-bold uppercase tracking-wide text-slate-400">Invite only</span>
+                  {!user.isActive && canEdit && user.role === 'TUTOR' && (
+                    <button className="rounded-lg border px-3 text-xs text-blue-700"
+                      onClick={() => onChangeAccess(user, 'restore')}>Restore</button>
+                  )}
+                  {user.isActive && (operationalRoles.includes(user.role) || user.role === 'STAFF') && (
+                    <button className="rounded-lg border px-3 text-xs text-rose-700"
+                      onClick={() => onChangeAccess(user, 'suspend')}>Suspend</button>
                   )}
                 </div>
               </td>

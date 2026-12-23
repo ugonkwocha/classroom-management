@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/hooks/useAuth';
 import { LoginForm } from '@/components/LoginForm';
-import { getAuthenticatedHome } from '@/lib/parent-access';
+import { workspaceHome } from '@/lib/workspaces';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -12,9 +12,9 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (isAuthenticated && !isLoading) {
-      router.push(user?.mfaSetupRequired ? '/account/security' : getAuthenticatedHome(user?.roleSlugs));
+      router.push(user?.mfaSetupRequired ? '/account/security' : workspaceHome(user?.role));
     }
-  }, [isAuthenticated, isLoading, router, user?.roleSlugs, user?.mfaSetupRequired]);
+  }, [isAuthenticated, isLoading, router, user?.role, user?.mfaSetupRequired]);
 
   if (isLoading) {
     return (

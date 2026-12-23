@@ -36,7 +36,7 @@ export async function POST(request: NextRequest) {
       where: { tokenHash },
     });
 
-    if (!invitation || invitation.status !== 'PENDING' || invitation.expiresAt < new Date()) {
+    if (!invitation || invitation.role === 'STAFF' || invitation.status !== 'PENDING' || invitation.expiresAt < new Date()) {
       return NextResponse.json({ error: 'This invitation is invalid or has expired' }, { status: 400 });
     }
 
@@ -108,7 +108,7 @@ export async function POST(request: NextRequest) {
       }
 
       await tx.userInvitation.update({
-        where: { id: invitation.id },
+        where: { id: invitation.id, status: 'PENDING', expiresAt: { gt: new Date() } },
         data: {
           status: 'ACCEPTED',
           acceptedAt: new Date(),

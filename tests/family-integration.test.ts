@@ -99,6 +99,7 @@ describe.skipIf(!enabled)('disposable household database', () => {
     expect(await preference(first)).toMatchObject({ number: '+2348000000008', consentedAt: null });
     expect((await snapshot())[0]).toMatchObject({ userId: parentId, needsReview: true });
     state.userId = parentId;
+    state.role = 'PARENT';
     const payload = { guardianId: first, updatedAt: (await snapshot())[0].updatedAt, whatsapp: alternate };
     expect((await saveWhatsApp(request(payload))).status).toBe(404);
   });

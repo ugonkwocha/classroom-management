@@ -52,7 +52,7 @@ import { ConfirmedRegistrationsManagement } from '@/components/ConfirmedRegistra
 import { CertificateSettingsManagement } from '@/components/CertificateSettingsManagement';
 import { ProfileMenu, SecurityReminder } from '@/components/AccountNavigation';
 import { MfaPolicySettings } from '@/components/MfaPolicySettings';
-import { getAuthenticatedHome } from '@/lib/parent-access';
+import { workspaceHome } from '@/lib/workspaces';
 
 type Tab =
   | 'dashboard'
@@ -447,7 +447,7 @@ function HomeContent() {
   const canReadEmailLogs = hasPermission(PERMISSIONS.READ_EMAIL_LOGS);
   const canReadEmailTemplates = hasPermission(PERMISSIONS.READ_EMAIL_TEMPLATES);
   const canReadConfirmedRegistrations = hasPermission(PERMISSIONS.READ_CONFIRMED_REGISTRATIONS);
-  const isInternalUser = user?.roleSlugs?.some((role) => ['superadmin', 'admin', 'staff'].includes(role)) ?? false;
+  const isInternalUser = user?.role === 'SUPERADMIN' || user?.role === 'ADMIN';
 
   const navItems: NavItem[] = [
     { id: 'dashboard', label: 'Dashboard', icon: FiGrid },
@@ -481,7 +481,7 @@ function HomeContent() {
     }
 
     if (!isLoading && isAuthenticated && !isInternalUser) {
-      router.replace(getAuthenticatedHome(user?.roleSlugs));
+      router.replace(workspaceHome(user?.role));
       return;
     }
 
@@ -514,7 +514,7 @@ function HomeContent() {
       setSelectedStudentId(studentId);
       setActiveTab('students');
     }
-  }, [searchParams, isAuthenticated, isInternalUser, isLoading, router, user?.roleSlugs]);
+  }, [searchParams, isAuthenticated, isInternalUser, isLoading, router, user?.role]);
 
   useEffect(() => {
     if (isLoading || !isAuthenticated || !isInternalUser) {

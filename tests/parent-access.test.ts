@@ -58,9 +58,9 @@ describe('parent account claim security', () => {
     ).toBe('https://portal.9jacodekids.com');
   });
 
-  it('routes additive staff accounts to staff and parent-only accounts to the parent portal', () => {
+  it('routes to the selected workspace only', () => {
     expect(getAuthenticatedHome(['parent'])).toBe('/parent');
-    expect(getAuthenticatedHome(['parent', 'staff'])).toBe('/?tab=dashboard');
+    expect(getAuthenticatedHome(['parent', 'staff'])).toBe('/parent');
   });
 });
 

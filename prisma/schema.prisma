@@ -48,6 +48,7 @@ model User {
   markedAttendance             AttendanceRecord[]            @relation("AttendanceMarker")
   authoredProgressUpdates      StudentProgressUpdate[]       @relation("ProgressAuthor")
   guardianProfiles             ParentGuardian[]
+  paymentDuty                  SupportPaymentDuty?
   teacherProfile               Teacher?
 
   @@index([email])
@@ -78,6 +79,8 @@ enum UserRole {
   SUPERADMIN
   ADMIN
   STAFF
+  CUSTOMER_SUPPORT
+  SUPERVISOR
   PARENT
   TUTOR
   STUDENT
@@ -1011,4 +1014,53 @@ model CourseHistory {
 enum CompletionStatus {
   IN_PROGRESS
   COMPLETED
+}
+
+// Designation alone never confirms a bank credit or authorises a paid import.
+model SupportPaymentDuty {
+  userId      String   @id
+  grantedById String
+  grantedAt   DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// Preserve the actor and target identifiers even after accounts change.
+model AccessEvent {
+  id         String   @id @default(cuid())
+  actorId    String
+  targetId   String
+  action     String
+  reason     String
+  before     Json
+  after      Json
+  createdAt  DateTime @default(now())
+
+  @@index([targetId, createdAt])
+}
+
+model GroupObservation {
+  id          String    @id @default(cuid())
+  classId     String
+  reporterId  String
+  note        String
+  createdAt   DateTime  @default(now())
+  reviewedBy  String?
+  reviewedAt  DateTime?
+  resolution  String?
+
+  @@index([reporterId, createdAt])
+  @@index([reviewedAt, createdAt])
+}
+
+// A suggestion never updates the enrolment, history, or certificate.
+model CompletionDraft {
+  enrollmentId String            @id
+  classId      String
+  studentId    String
+  preparedBy   String
+  suggestion   CompletionOutcome
+  note         String
+  submittedAt  DateTime          @default(now())
+
+  @@index([classId])
 }

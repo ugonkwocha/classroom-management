@@ -1,3 +1,4 @@
+import { availableWorkspaces } from './workspaces';
 import { NextResponse } from 'next/server';
 import type { User } from '@prisma/client';
 import { AUTH_COOKIE_NAME, JWT_MAX_AGE_SECONDS, generateToken } from '@/lib/auth';
@@ -13,7 +14,7 @@ export async function loginResponse(user: User, mfaVerified = false) {
   const mfaSetupRequired = due(mfaEnrollmentDeadline);
   const token = generateToken(user, { mfaVerified, mfaSetupOnly: mfaSetupRequired });
   const response = NextResponse.json({
-    user: { id: user.id, email: user.email, firstName: user.firstName, lastName: user.lastName, role: user.role, roleSlugs, mfaSetupRequired,
+    user: { id: user.id, email: user.email, firstName: user.firstName, lastName: user.lastName, role: user.role, roleSlugs: availableWorkspaces(user.role, roleSlugs), mfaSetupRequired,
       mfaEnrollmentDeadline, mfaEnabledAt: user.mfaEnabledAt },
   }, { headers: { 'Cache-Control': 'no-store' } });
   response.cookies.set({ name: AUTH_COOKIE_NAME, value: token, ...authCookieOptions, maxAge: mfaSetupRequired ? 900 : JWT_MAX_AGE_SECONDS });

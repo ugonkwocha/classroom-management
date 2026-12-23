@@ -1,3 +1,4 @@
+import { workspaceHome } from './workspaces';
 import crypto from 'crypto';
 import { getAppBaseUrl } from '@/lib/user-invitations';
 import type { RoleSlug } from '@/types';
@@ -73,13 +74,7 @@ export function buildParentActivationUrl(token: string, origin?: string | null):
 }
 
 export function getAuthenticatedHome(roleSlugs: RoleSlug[] | undefined): string {
-  const roles = roleSlugs || [];
-  if (roles.some((role) => role === 'superadmin' || role === 'admin' || role === 'staff')) {
-    return '/?tab=dashboard';
-  }
-  if (roles.includes('parent')) return '/parent';
-  if (roles.includes('tutor')) return '/tutor';
-  return '/login';
+  return workspaceHome(roleSlugs?.[0]);
 }
 
 export function isParentAccessTokenValid(

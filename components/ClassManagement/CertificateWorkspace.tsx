@@ -12,6 +12,7 @@ type RosterRow = {
   student: { id: string; firstName: string; lastName: string; email?: string | null };
   enrollmentId: string;
   enrollmentStatus: string;
+  draft?: { suggestion: 'COMPLETED' | 'NOT_COMPLETED'; note: string } | null;
   decision: { outcome: 'COMPLETED' | 'NOT_COMPLETED'; reason?: string | null; reviewedAt: string } | null;
   certificate: { id: string; certificateNumber: string; status: 'ISSUED' | 'REVOKED'; version: number; issuedAt: string; completionDate: string; revocationReason?: string | null; deliveryStatus?: string | null } | null;
   recipients: Array<{ email: string; name: string; role: 'parent' | 'student' }>;
@@ -184,7 +185,11 @@ export function CertificateWorkspace({ classId, onDataChanged }: { classId: stri
           {data.rows.map((row) => {
             const fullName = `${row.student.firstName} ${row.student.lastName}`;
             return <div key={row.student.id} className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center lg:justify-between">
-              <div className="min-w-0"><p className="font-semibold text-slate-950">{fullName}</p><p className="mt-1 text-xs text-slate-500">{row.recipients.length ? row.recipients.map((recipient) => `${recipient.role}: ${recipient.email}`).join(' · ') : 'No email recipients available'}</p>{row.decision?.reason && <p className="mt-1 text-xs text-amber-700">Reason: {row.decision.reason}</p>}</div>
+              <div className="min-w-0"><p className="font-semibold text-slate-950">{fullName}</p>
+                {row.draft && <p className="my-2 rounded-lg bg-blue-50 p-2 text-sm text-blue-900">
+                  Proposed · {row.draft.suggestion === 'COMPLETED' ? 'Completed' : 'Not completed'} · {row.draft.note}
+                </p>}
+                <p className="mt-1 text-xs text-slate-500">{row.recipients.length ? row.recipients.map((recipient) => `${recipient.role}: ${recipient.email}`).join(' · ') : 'No email recipients available'}</p>{row.decision?.reason && <p className="mt-1 text-xs text-amber-700">Reason: {row.decision.reason}</p>}</div>
               <div className="flex flex-wrap items-center gap-2">
                 <span className={`rounded-full px-3 py-1 text-xs font-bold ${!row.decision ? 'bg-slate-100 text-slate-600' : row.decision.outcome === 'COMPLETED' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>{!row.decision ? 'Unreviewed' : row.decision.outcome === 'COMPLETED' ? 'Completed' : 'Not completed'}</span>
                 {canReview && <><Button size="sm" variant="outline" onClick={() => saveDecision(row, 'COMPLETED')} disabled={busyStudentId === row.student.id || row.certificate?.status === 'ISSUED'}><FiCheck /> Completed</Button><Button size="sm" variant="outline" onClick={() => saveDecision(row, 'NOT_COMPLETED')} disabled={busyStudentId === row.student.id || row.certificate?.status === 'ISSUED'}><FiX /> Not completed</Button></>}

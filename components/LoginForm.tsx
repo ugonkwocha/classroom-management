@@ -5,7 +5,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/hooks/useAuth';
-import { getAuthenticatedHome } from '@/lib/parent-access';
+import { workspaceHome } from '@/lib/workspaces';
 import { Button } from '@/components/ui';
 import { FiArrowRight, FiEye, FiEyeOff, FiLock, FiMail, FiShield } from 'react-icons/fi';
 
@@ -29,12 +29,12 @@ export function LoginForm() {
     try {
       if (mfaRequired) {
         const user = await verifyMfa(code);
-        router.push(user.mfaSetupRequired ? '/account/security' : getAuthenticatedHome(user.roleSlugs));
+        router.push(user.mfaSetupRequired ? '/account/security' : workspaceHome(user.role));
       } else {
         const result = await login(email, password);
         setPassword('');
         if (result.mfaRequired) { setMfaRequired(true); return; }
-        router.push(result.user.mfaSetupRequired ? '/account/security' : getAuthenticatedHome(result.user.roleSlugs));
+        router.push(result.user.mfaSetupRequired ? '/account/security' : workspaceHome(result.user.role));
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed');

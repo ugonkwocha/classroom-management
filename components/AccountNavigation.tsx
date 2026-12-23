@@ -1,5 +1,6 @@
 'use client';
 
+import { roleLabel } from '@/lib/workspaces';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { FiChevronDown, FiLogOut, FiShield, FiUser } from 'react-icons/fi';
@@ -7,6 +8,22 @@ import { useAuth } from '@/lib/hooks/useAuth';
 
 export function ProfileMenu({ signOut }: { signOut: () => void }) {
   const { user } = useAuth();
+  const [switchError, setSwitchError] = useState('');
+  async function switchTo(workspace: string) {
+    setSwitchError('');
+    try {
+      const response = await fetch('/api/auth/workspace', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workspace, from: user?.role }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error);
+      localStorage.setItem('academyWorkspaceChanged', workspace);
+      window.location.replace(data.home);
+    } catch {
+      setSwitchError('Unable to switch. Refresh the page and try again.');
+    }
+  }
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -30,11 +47,21 @@ export function ProfileMenu({ signOut }: { signOut: () => void }) {
       <span className="grid h-10 w-10 place-items-center rounded-full bg-blue-100 text-blue-700"><FiUser size={19} /></span>
       <span className="hidden max-w-40 sm:block">
         <span className="block truncate text-sm font-bold">{user.firstName} {user.lastName}</span>
-        <span className="block text-xs capitalize opacity-75">{user.role.toLowerCase()}</span>
+        <span className="block text-xs capitalize opacity-75">{roleLabel(user.role)}</span>
       </span>
       <FiChevronDown />
     </button>
     {open && <nav aria-label="My profile" className="absolute right-0 top-full z-40 mt-2 w-56 rounded-lg border border-slate-200 bg-white p-1 text-sm font-semibold text-slate-800 shadow-lg">
+      <p className="border-b px-3 py-2 text-xs text-slate-600">Active workspace · {roleLabel(user.role)}</p>
+      {!user.mfaSetupRequired && user.roleSlugs?.filter(slug => slug !== user.role.toLowerCase()).map(slug =>
+        <button type="button" key={slug} onClick={() => switchTo(slug)} className={item + ' text-left text-blue-700'}>
+          Switch to {roleLabel(slug)}
+        </button>)}
+      {switchError && <p role="alert" className="p-2 text-rose-800">{switchError}</p>}
+      {['SUPERADMIN', 'ADMIN'].includes(user.role) && <>
+        <Link className={item} href="/supervision">Group supervision</Link>
+        <Link className={item} href="/admissions">Admissions</Link>
+      </>}
       <Link className={item} href="/account"><FiUser />My Account</Link>
       <Link className={item} href="/account/security"><FiShield />Account Security</Link>
       <button className={item + ' text-red-700'} onClick={signOut}><FiLogOut />Sign Out</button>

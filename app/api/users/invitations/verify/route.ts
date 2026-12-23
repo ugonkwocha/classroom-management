@@ -37,7 +37,7 @@ export async function GET(request: NextRequest) {
       },
     });
 
-    if (!invitation || invitation.status !== 'PENDING' || invitation.expiresAt < new Date()) {
+    if (!invitation || invitation.role === 'STAFF' || invitation.status !== 'PENDING' || invitation.expiresAt < new Date()) {
       return NextResponse.json({ error: 'This invitation is invalid or has expired' }, { status: 404 });
     }
 

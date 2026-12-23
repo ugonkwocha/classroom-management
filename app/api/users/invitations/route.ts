@@ -4,6 +4,7 @@ import { getActiveSessionUser } from '@/lib/auth';
 import { checkPermission, PERMISSIONS } from '@/lib/permissions';
 import { sendUserInvitationEmail } from '@/lib/email';
 import {
+  getInvitableRoles,
   buildInvitationUrl,
   canInviteRole,
   createInvitationToken,
@@ -48,7 +49,7 @@ export async function GET(request: NextRequest) {
 
     checkPermission(sessionUser.role, PERMISSIONS.READ_USERS);
 
-    const roleFilter = sessionUser.role === 'SUPERADMIN' ? ['ADMIN', 'STAFF', 'TUTOR'] : ['STAFF', 'TUTOR'];
+    const roleFilter = [...getInvitableRoles(sessionUser.role), 'STAFF'];
 
     const invitations = await prisma.userInvitation.findMany({
       where: {

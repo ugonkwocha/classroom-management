@@ -24,6 +24,7 @@ export async function GET(request: NextRequest) {
     const auth = await getActiveSessionUser(request);
     if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
+    if (!['ADMIN', 'SUPERADMIN'].includes(auth.role)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     const includeInactive = request.nextUrl.searchParams.get('includeInactive') === 'true';
     const pricingConfigs = await prisma.pricingConfig.findMany({
       where: includeInactive && auth.role === 'SUPERADMIN' ? {} : { isActive: true },

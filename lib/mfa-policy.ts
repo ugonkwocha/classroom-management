@@ -1,7 +1,7 @@
 import prisma from '@/lib/prisma';
 import { mfaDeadline } from './mfa-crypto';
 
-export const managedRoles = ['superadmin', 'admin', 'staff', 'tutor'];
+export const managedRoles = ['superadmin', 'admin', 'staff', 'customer_support', 'supervisor', 'tutor'];
 
 export function environmentDeadline(roles: string[]) {
   return roles.some(role => role === 'admin' || role === 'superadmin') ? mfaDeadline() : null;

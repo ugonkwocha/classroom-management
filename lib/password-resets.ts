@@ -1,5 +1,4 @@
 import crypto from 'crypto';
-import type { UserRole } from '@/types';
 
 export const RESET_WINDOW_MS = 15 * 60_000;
 
@@ -26,14 +25,4 @@ export function buildPasswordResetUrl(token: string): string {
   return `${url.origin}/reset-password#token=${encodeURIComponent(token)}`;
 }
 
-export function canResetUserPassword(actorRole: UserRole, targetRole: UserRole): boolean {
-  if (actorRole === 'SUPERADMIN') {
-    return targetRole === 'ADMIN' || targetRole === 'STAFF';
-  }
-
-  if (actorRole === 'ADMIN') {
-    return targetRole === 'STAFF';
-  }
-
-  return false;
-}
+export { maySendRecovery as canResetUserPassword } from './workspaces';

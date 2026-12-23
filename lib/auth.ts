@@ -1,3 +1,4 @@
+import { availableWorkspaces } from './workspaces';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { User, UserRole } from '@/types';
@@ -31,17 +32,18 @@ export async function verifyPassword(password: string, hash: string): Promise<bo
 }
 
 // JWT token generation and verification
-export function generateToken(user: Pick<User, 'id' | 'email' | 'role'> & { tokenVersion?: number }, options: { mfaVerified?: boolean; mfaSetupOnly?: boolean } = {}): string {
+export function generateToken(user: Pick<User, 'id' | 'email' | 'role'> & { tokenVersion?: number }, options: { mfaVerified?: boolean; mfaSetupOnly?: boolean; expiresAt?: number } = {}): string {
   const payload = {
     userId: user.id,
     email: user.email,
     role: user.role,
     tokenVersion: user.tokenVersion || 0,
+    ...(options.expiresAt ? { exp: options.expiresAt } : {}),
     mfaVerified: options.mfaVerified === true,
     mfaSetupOnly: options.mfaSetupOnly === true,
   };
 
-  return jwt.sign(payload, getJwtSecret(), {
+  return jwt.sign(payload, getJwtSecret(), options.expiresAt ? {} : {
     expiresIn: options.mfaSetupOnly ? '15m' : JWT_EXPIRY,
   });
 }
@@ -137,7 +139,8 @@ export async function getActiveSessionUser(request: Request, allowMfaSetup = fal
     user.role as UserRole
   );
 
-  if (roleSlugs.length === 0) {
+  const workspaces = availableWorkspaces(user.role, roleSlugs);
+  if (!sessionUser.role || !workspaces.includes(sessionUser.role.toLowerCase() as RoleSlug)) {
     return null;
   }
 
@@ -149,8 +152,8 @@ export async function getActiveSessionUser(request: Request, allowMfaSetup = fal
   return {
     ...sessionUser,
     email: user.email,
-    role: user.role as UserRole,
-    roleSlugs,
+    role: sessionUser.role,
+    roleSlugs: workspaces,
     mfaSetupOnly,
     mfaEnrollmentDeadline: deadline,
   };

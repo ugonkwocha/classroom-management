@@ -1,5 +1,8 @@
 'use client';
 
+import { ProfileMenu } from '@/components/AccountNavigation';
+import { workspaceHome } from '@/lib/workspaces';
+
 import { useEffect, useState } from 'react';
 import { ParentWhatsAppSettings, type ParentNotificationContact } from '@/components/ParentWhatsAppSettings';
 import Image from 'next/image';
@@ -104,8 +107,7 @@ export default function ParentDashboardPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const isParent = user?.roleSlugs?.includes('parent') ?? false;
-  const isInternal = user?.roleSlugs?.some((role) => ['superadmin', 'admin', 'staff'].includes(role)) ?? false;
+  const isParent = user?.role === 'PARENT';
 
   useEffect(() => {
     if (authLoading) return;
@@ -114,7 +116,7 @@ export default function ParentDashboardPage() {
       return;
     }
     if (!isParent) {
-      router.replace(isInternal ? '/?tab=dashboard' : '/login');
+      router.replace(workspaceHome(user?.role));
       return;
     }
 
@@ -133,7 +135,7 @@ export default function ParentDashboardPage() {
     }
     void loadDashboard();
     return () => { active = false; };
-  }, [authLoading, isAuthenticated, isInternal, isParent, router]);
+  }, [authLoading, isAuthenticated, user?.role, isParent, router]);
 
   function handleLogout() {
     logout();
@@ -160,14 +162,7 @@ export default function ParentDashboardPage() {
             <span className="hidden rounded-full bg-white/10 px-3 py-1 text-xs font-bold text-blue-100 sm:inline">Parent Portal</span>
           </div>
           <div className="flex items-center gap-2">
-            {isInternal && (
-              <Link href="/?tab=dashboard" className="hidden rounded-xl border border-white/15 px-4 py-2 text-sm font-bold hover:bg-white/10 sm:inline-flex">
-                Admin workspace
-              </Link>
-            )}
-            <button type="button" onClick={handleLogout} className="inline-flex items-center gap-2 rounded-xl border border-white/15 px-4 py-2 text-sm font-bold hover:bg-white/10">
-              <FiLogOut /> Sign out
-            </button>
+            <ProfileMenu signOut={handleLogout} />
           </div>
         </div>
       </header>
@@ -194,7 +189,7 @@ export default function ParentDashboardPage() {
                 { label: 'Awaiting class', value: dashboard.summary.awaitingClassCount, icon: FiClock, tone: 'text-amber-600 bg-amber-50' },
                 { label: 'Pending payment', value: dashboard.summary.pendingPaymentCount, icon: FiCreditCard, tone: 'text-rose-600 bg-rose-50' },
                 { label: 'Families', value: dashboard.summary.familyCount, icon: FiHome, tone: 'text-emerald-600 bg-emerald-50' },
-              ].map(({ label, value, icon: Icon, tone }) => (
+              ].filter(item => item.value != null).map(({ label, value, icon: Icon, tone }) => (
                 <div key={label} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                   <span className={`flex h-10 w-10 items-center justify-center rounded-xl ${tone}`}><Icon /></span>
                   <p className="mt-4 text-3xl font-black">{value}</p>
@@ -241,9 +236,9 @@ export default function ParentDashboardPage() {
                                   <p className="font-black">{enrollment.program.name} {enrollment.program.year}</p>
                                   <p className="mt-1 text-xs font-medium text-slate-500">Batch {enrollment.batchNumber} · {enrollment.status === 'WAITLIST' ? 'Awaiting class assignment' : enrollment.status.toLowerCase()}</p>
                                 </div>
-                                <span className={`rounded-full px-3 py-1 text-xs font-bold ${enrollment.paymentStatus === 'PENDING' ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}>
+                                {enrollment.paymentStatus && <span className={`rounded-full px-3 py-1 text-xs font-bold ${enrollment.paymentStatus === 'PENDING' ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}>
                                   {enrollment.paymentStatus === 'PENDING' ? 'Payment pending' : 'Payment confirmed'}
-                                </span>
+                                </span>}
                               </div>
 
                               {enrollment.confirmedAmount > 0 && (

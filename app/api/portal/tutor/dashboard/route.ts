@@ -8,6 +8,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest) {
   const sessionUser = await getActiveSessionUser(request);
   if (!sessionUser) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (sessionUser.role !== 'TUTOR') return NextResponse.json({ error: 'Switch workspaces first.' }, { status: 403 });
 
   try {
     const dashboard = await getTutorDashboard(sessionUser.userId);

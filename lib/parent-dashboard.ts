@@ -33,6 +33,9 @@ export async function getParentDashboard(
   const guardianProfiles = await source.parentGuardian.findMany({
     where: {
       userId,
+      // A household link alone cannot authorise a secondary adult for every sibling.
+      // Secondary access waits for explicit per-child approvals.
+      isPrimary: true,
       isActive: true,
       needsReview: false,
       family: { isArchived: false },
@@ -52,7 +55,7 @@ export async function getParentDashboard(
           id: true,
           displayName: true,
           guardians: {
-            where: { isActive: true },
+            where: { isActive: true, needsReview: false },
             select: {
               id: true,
               firstName: true,
@@ -156,6 +159,7 @@ export async function getParentDashboard(
 }
 
 export function buildParentDashboardViewModel(guardianProfiles: any[]) {
+  const billingFamilies = new Set(guardianProfiles.filter(p => p.isPrimary === true).map(p => p.family.id));
   const familyMap = new Map<string, any>();
   for (const profile of guardianProfiles) {
     if (!familyMap.has(profile.family.id)) {
@@ -192,12 +196,14 @@ export function buildParentDashboardViewModel(guardianProfiles: any[]) {
           batchNumber: enrollment.batchNumber,
           enrollmentDate: iso(enrollment.enrollmentDate),
           status: enrollment.status,
-          paymentStatus: enrollment.paymentStatus,
-          confirmedAmount: enrollment.paymentRecords.reduce(
-            (total: number, payment: any) => total + payment.amountConfirmed,
-            0
-          ),
-          lastPaymentConfirmedAt: iso(enrollment.paymentRecords[0]?.createdAt),
+          ...(billingFamilies.has(family.id) && {
+            paymentStatus: enrollment.paymentStatus,
+            confirmedAmount: enrollment.paymentRecords.reduce(
+              (total: number, payment: any) => total + payment.amountConfirmed,
+              0
+            ),
+            lastPaymentConfirmedAt: iso(enrollment.paymentRecords[0]?.createdAt),
+          }),
           attendance: {
             total: attendanceRecords.length,
             present: attendanceRecords.filter((record: any) => record.status === 'PRESENT').length,
@@ -274,7 +280,7 @@ export function buildParentDashboardViewModel(guardianProfiles: any[]) {
       awaitingClassCount: enrollments.filter(
         (item) => (item.status === 'WAITLIST' || item.status === 'ASSIGNED') && !item.class
       ).length,
-      pendingPaymentCount: enrollments.filter((item) => item.paymentStatus === 'PENDING').length,
+      ...(billingFamilies.size > 0 && { pendingPaymentCount: enrollments.filter((item) => item.paymentStatus === 'PENDING').length }),
     },
     families,
   };

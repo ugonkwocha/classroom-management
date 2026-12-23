@@ -5,12 +5,14 @@ export const ROLE_SLUGS: RoleSlug[] = [
   'superadmin',
   'admin',
   'staff',
+  'customer_support',
+  'supervisor',
   'parent',
   'tutor',
   'student',
 ];
 
-export const INTERNAL_ROLE_SLUGS: RoleSlug[] = ['superadmin', 'admin', 'staff'];
+export const INTERNAL_ROLE_SLUGS: RoleSlug[] = ['superadmin', 'admin'];
 
 type AccessErrorCode = 'FORBIDDEN' | 'NOT_FOUND';
 
@@ -150,6 +152,7 @@ export async function requireParentGuardian(
   const guardian = await source.parentGuardian.findFirst({
     where: {
       userId,
+      isPrimary: true,
       isActive: true,
       needsReview: false,
       ...(familyId ? { familyId } : {}),
@@ -176,7 +179,7 @@ export async function requireFamilyAccess(
 ) {
   const roleSlugs = await getUserRoleSlugs(userId, source);
 
-  if (hasInternalRole(roleSlugs)) {
+  if (roleSlugs.length === 1 && hasInternalRole(roleSlugs)) {
     return { scope: 'internal' as const, roleSlugs };
   }
 
@@ -216,16 +219,6 @@ export async function requireTutorClassAccess(
 ) {
   const roleSlugs = await getUserRoleSlugs(userId, source);
 
-  if (hasInternalRole(roleSlugs)) {
-    const classRecord = await source.class.findFirst({
-      where: { id: classId },
-      select: { id: true, teacherId: true, isArchived: true },
-    });
-
-    if (!classRecord) throw new AccessDeniedError('Class was not found', 'NOT_FOUND');
-    return { scope: 'internal' as const, roleSlugs, classRecord };
-  }
-
   const teacher = await requireTutorProfile(userId, source);
   const classRecord = await source.class.findFirst({
     where: {
@@ -250,15 +243,6 @@ export async function requireTutorSessionAccess(
 ) {
   const roleSlugs = await getUserRoleSlugs(userId, source);
 
-  if (hasInternalRole(roleSlugs)) {
-    const session = await source.classSession.findFirst({
-      where: { id: sessionId },
-      select: { id: true, classId: true, recordedById: true },
-    });
-    if (!session) throw new AccessDeniedError('Class session was not found', 'NOT_FOUND');
-    return { scope: 'internal' as const, roleSlugs, session };
-  }
-
   const teacher = await requireTutorProfile(userId, source);
   const session = await source.classSession.findFirst({
     where: {
@@ -281,16 +265,6 @@ export async function requireTutorStudentAccess(
   source: PortalAccessDataSource = defaultDataSource
 ) {
   const roleSlugs = await getUserRoleSlugs(userId, source);
-
-  if (hasInternalRole(roleSlugs)) {
-    const student = await source.student.findUnique({
-      where: { id: studentId },
-      select: { id: true, familyId: true },
-    });
-
-    if (!student) throw new AccessDeniedError('Student was not found', 'NOT_FOUND');
-    return { scope: 'internal' as const, roleSlugs, student };
-  }
 
   const teacher = await requireTutorProfile(userId, source);
   const enrollment = await source.programEnrollment.findFirst({
@@ -327,7 +301,7 @@ export async function requireStudentAccess(
 
   if (!student) throw new AccessDeniedError('Student was not found', 'NOT_FOUND');
 
-  if (hasInternalRole(roleSlugs)) {
+  if (roleSlugs.length === 1 && hasInternalRole(roleSlugs)) {
     return { scope: 'internal' as const, roleSlugs, student };
   }
 

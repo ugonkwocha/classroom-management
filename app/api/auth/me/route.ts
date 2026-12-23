@@ -37,6 +37,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       ...user,
+      role: sessionUser.role,
       roleSlugs: sessionUser.roleSlugs,
       mfaSetupRequired: !!sessionUser.mfaSetupOnly,
       mfaEnrollmentDeadline: sessionUser.mfaEnrollmentDeadline,

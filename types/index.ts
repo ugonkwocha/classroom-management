@@ -9,8 +9,8 @@ export interface SeasonOption {
   sortOrder: number;
 }
 export type TeacherStatus = 'ACTIVE' | 'INACTIVE' | 'ON_LEAVE';
-export type UserRole = 'SUPERADMIN' | 'ADMIN' | 'STAFF' | 'PARENT' | 'TUTOR' | 'STUDENT';
-export type RoleSlug = 'superadmin' | 'admin' | 'staff' | 'parent' | 'tutor' | 'student';
+export type UserRole = 'SUPERADMIN' | 'ADMIN' | 'STAFF' | 'CUSTOMER_SUPPORT' | 'SUPERVISOR' | 'PARENT' | 'TUTOR' | 'STUDENT';
+export type RoleSlug = Lowercase<UserRole>;
 export type InvitationStatus = 'PENDING' | 'ACCEPTED' | 'REVOKED' | 'EXPIRED';
 export type PriceType = string;
 export type GuardianRelationship = 'PARENT' | 'MOTHER' | 'FATHER' | 'GUARDIAN' | 'OTHER';
@@ -39,6 +39,7 @@ export interface User {
   lastName: string;
   role: UserRole;
   roleSlugs?: RoleSlug[];
+  paymentMatching?: boolean;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;

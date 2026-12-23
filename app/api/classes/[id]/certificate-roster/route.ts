@@ -18,10 +18,14 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         orderBy: { createdAt: 'desc' },
       })
     : [];
+  const drafts = await prisma.completionDraft.findMany({ where: { classId: id } });
+  const byEnrollment = new Map(drafts.map(d => [d.enrollmentId, d]));
   const rows = roster.rows.map((row) => ({
     student: { id: row.student.id, firstName: row.student.firstName, lastName: row.student.lastName, email: row.student.email },
     enrollmentId: row.enrollment.id,
     enrollmentStatus: row.enrollment.status,
+    draft: !row.decision && row.enrollment.status === 'ASSIGNED' &&
+      byEnrollment.get(row.enrollment.id)?.studentId === row.student.id ? byEnrollment.get(row.enrollment.id) : null,
     decision: row.decision ? { id: row.decision.id, outcome: row.decision.outcome, reason: row.decision.reason, reviewedAt: row.decision.reviewedAt } : null,
     certificate: row.certificate ? {
       id: row.certificate.id,

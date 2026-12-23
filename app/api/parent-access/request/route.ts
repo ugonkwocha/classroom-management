@@ -36,7 +36,7 @@ export async function POST(request: NextRequest) {
     const guardians = await prisma.parentGuardian.findMany({
       where: {
         isActive: true,
-        needsReview: false,
+        needsReview: false, isPrimary: true,
         family: { isArchived: false },
         OR: [
           { emailNormalized: email },

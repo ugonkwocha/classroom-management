@@ -11,6 +11,7 @@ export async function GET(request: NextRequest) {
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+    if (user.role !== 'PARENT') return NextResponse.json({ error: 'Switch workspaces first.' }, { status: 403 });
 
     return NextResponse.json(await getParentDashboard(user.userId));
   } catch (error) {

@@ -125,7 +125,7 @@ function replaceTemplateVariables(value: string, studentName: string, courseName
   return value.replace(/{{studentName}}/g, studentName).replace(/{{courseName}}/g, courseName);
 }
 
-export async function sendStoredCertificate(certificateId: string, triggeredById: string | null, requestOrigin?: string | null) {
+export async function sendStoredCertificate(certificateId: string, triggeredById: string | null, requestOrigin?: string | null, verifiedFamilyId?: string) {
   const certificate = await prisma.studentCertificate.findUnique({
     where: { id: certificateId },
     include: { student: { include: { family: { include: { guardians: true } } } } },
@@ -135,7 +135,21 @@ export async function sendStoredCertificate(certificateId: string, triggeredById
 
   const settings = await prisma.certificateSettings.findUnique({ where: { id: 'default' } });
   if (!settings) throw new Error('Certificate email settings are not configured');
-  const recipients = resolveCertificateRecipients(certificate.student);
+  let recipients = resolveCertificateRecipients(certificate.student);
+  if (verifiedFamilyId !== undefined) {
+    const family = certificate.student.family;
+    if (!family || family.id !== verifiedFamilyId || family.isArchived) throw new Error('Family unavailable');
+    const profiles = family.guardians.filter(g => g.isPrimary && g.isActive && !g.needsReview);
+    const primary = profiles[0];
+    if (profiles.length !== 1 || !primary.userId || !primary.email) throw new Error('Guardian review required');
+    const linked = await prisma.user.findFirst({
+      where: { id: primary.userId, isActive: true, email: { equals: primary.email, mode: 'insensitive' },
+        OR: [{ role: 'PARENT' }, { assignedRoles: { some: { roleSlug: 'parent' } } }] },
+      select: { id: true },
+    });
+    if (!linked) throw new Error('Guardian review required');
+    recipients = recipients.filter(r => r.role === 'parent' && r.email.toLowerCase() === primary.email?.toLowerCase());
+  }
   if (recipients.length === 0) {
     return { success: true, sent: 0, failed: 0, generatedForManualDelivery: true, results: [] };
   }

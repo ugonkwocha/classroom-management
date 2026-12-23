@@ -9,6 +9,7 @@ export async function PUT(request: NextRequest) {
   try {
     const user = await getActiveSessionUser(request);
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    if (user.role !== 'PARENT') return NextResponse.json({ error: 'Switch workspaces first.' }, { status: 403 });
     await requireAnyRole(user.userId, ['parent']);
     const body = await request.json();
     if (!body || typeof body.guardianId !== 'string' || typeof body.updatedAt !== 'string' ||
@@ -17,7 +18,7 @@ export async function PUT(request: NextRequest) {
     }
     const result = await prisma.$transaction(async tx => {
       const where = {
-        id: body.guardianId, userId: user.userId, isActive: true, needsReview: false, family: { isArchived: false },
+        id: body.guardianId, userId: user.userId, isPrimary: true, isActive: true, needsReview: false, family: { isArchived: false },
       };
       const select = { updatedAt: true, whatsapp: { select: whatsappSelect } } as const;
       const current = await tx.parentGuardian.findFirst({

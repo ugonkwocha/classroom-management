@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { User, UserRole } from '@/types';
+import { roleLabel } from '@/lib/workspaces';
 import { Button } from '@/components/ui';
 
 interface UserFormProps {
@@ -12,12 +13,15 @@ interface UserFormProps {
 }
 
 export function UserForm({ onSubmit, onCancel, initialData, allowedRoles }: UserFormProps) {
-  const roles: UserRole[] = allowedRoles?.length ? allowedRoles : ['STAFF'];
+  const roles: UserRole[] = allowedRoles?.length ? allowedRoles : ['CUSTOMER_SUPPORT'];
   const [formData, setFormData] = useState({
     email: initialData?.email || '',
     firstName: initialData?.firstName || '',
     lastName: initialData?.lastName || '',
     password: '',
+    reason: '',
+    updatedAt: initialData?.updatedAt,
+    dual: Boolean(initialData?.roleSlugs?.includes('customer_support') && initialData.roleSlugs.includes('supervisor')),
     role: (initialData?.role || roles[0]) as UserRole,
     isActive: initialData?.isActive ?? true,
   });
@@ -123,12 +127,12 @@ export function UserForm({ onSubmit, onCancel, initialData, allowedRoles }: User
         <select
           id="role"
           value={formData.role}
-          onChange={(e) => setFormData({ ...formData, role: e.target.value as UserRole })}
+          onChange={(e) => setFormData({ ...formData, role: e.target.value as UserRole, dual: false })}
           className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-900 shadow-sm outline-none transition focus:border-blue-300 focus:ring-4 focus:ring-blue-50"
         >
           {roles.map((role) => (
             <option key={role} value={role}>
-              {role.charAt(0) + role.slice(1).toLowerCase()}
+              {roleLabel(role)}
             </option>
           ))}
         </select>
@@ -140,7 +144,17 @@ export function UserForm({ onSubmit, onCancel, initialData, allowedRoles }: User
       </div>
 
       {initialData && (
-      <div>
+      <div className="space-y-3">
+        {['CUSTOMER_SUPPORT', 'SUPERVISOR'].includes(formData.role) && (
+          <label className="flex gap-2 text-sm"><input type="checkbox" checked={formData.dual}
+            onChange={e => setFormData({ ...formData, dual: e.target.checked })} />
+            Also assign {formData.role === 'CUSTOMER_SUPPORT' ? 'Supervisor' : 'Customer Support'} as a separate workspace
+          </label>
+        )}
+        <label className="block text-sm font-bold">Reason for change
+          <input required maxLength={500} value={formData.reason} onChange={e => setFormData({ ...formData, reason: e.target.value })}
+            className="mt-2 w-full rounded-xl border p-2 font-normal" />
+        </label>
         <label className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-3">
           <input
             type="checkbox"

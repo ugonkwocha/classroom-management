@@ -75,7 +75,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (!['STAFF', 'ADMIN', 'SUPERADMIN'].includes(assignee.role)) {
+    if (!['CUSTOMER_SUPPORT', 'ADMIN', 'SUPERADMIN'].includes(assignee.role)) {
       return NextResponse.json(
         { error: 'Selected assignee is not eligible for waitlist assignment.' },
         { status: 400 }

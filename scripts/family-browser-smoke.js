@@ -204,6 +204,7 @@ async function smoke() {
     assert.equal(preference.number, '+2348000000009');
     console.log('PASS  Editing a guardian by ID keeps the other record intact');
     await parentPreferences(browser, base, after[0].id);
+    await require('./role-browser-smoke')(browser, db, base, page);
   } finally {
     await browser?.close();
     if (app.exitCode === null) {

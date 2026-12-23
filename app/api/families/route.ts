@@ -113,6 +113,13 @@ export async function POST(request: NextRequest) {
 
   try {
     const data = await request.json();
+    if (sessionUser.role === 'CUSTOMER_SUPPORT') {
+      if (data.studentIds?.length || !Array.isArray(data.guardians) || data.guardians.length !== 1) {
+        return NextResponse.json({ error: 'Ask Admin to review household links.' }, { status: 403 });
+      }
+      // Support cannot create a verified login by entering an email address.
+      data.guardians[0] = { ...data.guardians[0], needsReview: true, isActive: true, isPrimary: true };
+    }
     const guardians = (data.guardians || []).map((guardian: Parameters<typeof guardianForCreate>[0]) => guardianForCreate(guardian, sessionUser.userId));
 
     if (guardians.length === 0) {

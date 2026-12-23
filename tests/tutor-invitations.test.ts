@@ -7,7 +7,7 @@ describe('tutor invitations', () => {
     expect(canInviteRole('ADMIN', 'TUTOR')).toBe(true);
     expect(canInviteRole('STAFF', 'TUTOR')).toBe(false);
     expect(canInviteRole('ADMIN', 'PARENT')).toBe(false);
-    expect(getInvitableRoles('ADMIN')).toEqual(['STAFF', 'TUTOR']);
+    expect(getInvitableRoles('ADMIN')).toEqual(['CUSTOMER_SUPPORT', 'SUPERVISOR', 'TUTOR']);
   });
 
   it('uses the supplied public origin even when an environment default exists', () => {

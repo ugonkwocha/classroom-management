@@ -11,7 +11,7 @@ describe('portal role compatibility permissions', () => {
     }
   );
 
-  it('preserves existing staff dashboard access', () => {
-    expect(hasPermission('STAFF', PERMISSIONS.VIEW_DASHBOARD)).toBe(true);
+  it('requires review of legacy Staff before dashboard access', () => {
+    expect(hasPermission('STAFF', PERMISSIONS.VIEW_DASHBOARD)).toBe(false);
   });
 });

@@ -10,11 +10,7 @@ import { UserList } from './UserList';
 import { FiMail, FiPlus, FiSearch, FiShield, FiSlash, FiTrash2, FiUserCheck, FiUsers, FiUserX } from 'react-icons/fi';
 import { getInvitableRoles } from '@/lib/user-invitations';
 
-function canResetUserPassword(actorRole: UserRole | undefined, targetRole: UserRole): boolean {
-  if (actorRole === 'SUPERADMIN') return targetRole === 'ADMIN' || targetRole === 'STAFF';
-  if (actorRole === 'ADMIN') return targetRole === 'STAFF';
-  return false;
-}
+import { maySendRecovery as canResetUserPassword, roleLabel } from '@/lib/workspaces';
 
 export function UserManagement() {
   const { hasPermission, isLoading: isAuthLoading, user } = useAuth();
@@ -31,7 +27,6 @@ export function UserManagement() {
   const canManageUsers = hasPermission(PERMISSIONS.CREATE_USER);
   const canReadUsers = hasPermission(PERMISSIONS.READ_USERS);
   const canEditUsers = hasPermission(PERMISSIONS.UPDATE_USER);
-  const canDeleteUsers = hasPermission(PERMISSIONS.DELETE_USER);
   const allowedInviteRoles = getInvitableRoles(user?.role);
 
   useEffect(() => {
@@ -83,7 +78,7 @@ export function UserManagement() {
         });
 
         if (!response.ok) {
-          throw new Error('Failed to update user');
+          throw new Error((await response.json()).error || 'Failed to update user');
         }
 
         const updated = await response.json();
@@ -118,24 +113,24 @@ export function UserManagement() {
     }
   };
 
-  const handleDelete = async (id: string) => {
-    if (!window.confirm('Are you sure you want to delete this user?')) {
-      return;
-    }
-
+  const changeAccess = async (target: User, action: string) => {
+    const purpose = action === 'restore' ? 'Restore access' : action === 'suspend' ? 'Suspend access' : action === 'grantMatching'
+      ? 'Allow matching after Admin confirms a bank credit' : 'Remove payment matching';
+    const reason = window.prompt(purpose + ' for ' + target.email + '? Enter a reason for the access log.');
+    if (!reason?.trim()) return;
+    setError('');
+    setNotice('');
     try {
-      setError('');
-      const response = await fetch(`/api/users/${id}`, {
-        method: 'DELETE',
+      const response = await fetch('/api/users/' + target.id, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, reason, updatedAt: target.updatedAt }),
       });
-
-      if (!response.ok) {
-        throw new Error('Failed to delete user');
-      }
-
-      setUsers(users.filter((u) => u.id !== id));
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Access change failed.');
+      setUsers(list => list.map(item => item.id === target.id ? result : item));
+      setNotice('Access updated. Previous sessions have ended.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to delete user');
+      setError(err instanceof Error ? err.message : 'Unable to change access.');
     }
   };
 
@@ -235,7 +230,7 @@ export function UserManagement() {
     return (
       <div className="rounded-2xl border border-rose-100 bg-rose-50 px-6 py-14 text-center">
         <p className="text-base font-bold text-rose-700">You do not have permission to invite users.</p>
-        <p className="mt-2 text-sm text-rose-600">Admins can invite staff and tutors. Superadmins can also invite admins.</p>
+        <p className="mt-2 text-sm text-rose-600">Admins can invite Customer Support officers, supervisors and tutors. Superadmins can also invite admins.</p>
       </div>
     );
   }
@@ -321,16 +316,19 @@ export function UserManagement() {
         </div>
 
         <div className="p-5">
+          {users.some(u => u.role === 'STAFF') && <p className="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
+            Staff accounts need a Super-admin to assign a workspace. Existing portal links remain separate.
+          </p>}
+          <p className="mb-4 text-sm text-slate-600">Payment matching is a separate duty for Customer Support. Only Admin or Super-admin can confirm funds with the bank. Matching will be available when the payments workflow launches.</p>
           <UserList
             users={filteredUsers}
             onEdit={(user) => {
               setEditingUser(user);
               setIsFormModalOpen(true);
             }}
-            onDelete={handleDelete}
+            onChangeAccess={changeAccess}
             onPasswordReset={handlePasswordReset}
             canEdit={canEditUsers}
-            canDelete={canDeleteUsers}
             canResetPassword={(targetUser) => targetUser.isActive && canResetUserPassword(user?.role, targetUser.role)}
           />
         </div>
@@ -374,7 +372,7 @@ export function UserManagement() {
                       <td className="px-5 py-4 font-medium text-slate-700">{invitation.email}</td>
                       <td className="px-5 py-4">
                         <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700">
-                          {invitation.role.charAt(0) + invitation.role.slice(1).toLowerCase()}
+                          {roleLabel(invitation.role)}
                         </span>
                       </td>
                       <td className="px-5 py-4 text-slate-600">
@@ -431,7 +429,7 @@ export function UserManagement() {
             setEditingUser(undefined);
           }}
           initialData={editingUser}
-          allowedRoles={editingUser ? ['SUPERADMIN', 'ADMIN', 'STAFF', 'TUTOR'] : allowedInviteRoles}
+          allowedRoles={editingUser ? ['SUPERADMIN', 'ADMIN', 'CUSTOMER_SUPPORT', 'SUPERVISOR', ...(editingUser.role === 'STAFF' ? ['STAFF' as const] : [])] : allowedInviteRoles}
         />
       </Modal>
     </div>
