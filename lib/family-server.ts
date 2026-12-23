@@ -1,6 +1,7 @@
 import prisma from '@/lib/prisma';
 import { requireGuardianPhone, requirePrimaryGuardianPhone } from './guardian-phone';
-import { buildFamilyDisplayName, normalizeEmail, normalizePhone } from '@/lib/family-utils';
+import { phoneKey } from './phone-number';
+import { buildFamilyDisplayName, normalizeEmail } from '@/lib/family-utils';
 
 type GuardianInput = {
   id?: string;
@@ -70,14 +71,15 @@ export function getPrimaryGuardian<T extends { guardians?: GuardianInput[] }>(fa
 export function normalizeGuardianInput(guardian: GuardianInput) {
   const email = guardian.email?.trim() || null;
   const phone = guardian.phone?.trim() || null;
+  const phoneCountryCode = phone ? (guardian.phoneCountryCode || 'NG').toUpperCase() : null;
   return {
     firstName: guardian.firstName?.trim() || 'Parent',
     lastName: guardian.lastName?.trim() || 'Guardian',
     email,
     emailNormalized: email ? normalizeEmail(email) : null,
     phone,
-    phoneNormalized: phone ? normalizePhone(phone) : null,
-    phoneCountryCode: phone ? guardian.phoneCountryCode || 'NG' : null,
+    phoneNormalized: phoneKey(phone, phoneCountryCode) || null,
+    phoneCountryCode,
     relationship: guardian.relationship || 'PARENT',
     isPrimary: guardian.isPrimary ?? false,
     isActive: guardian.isActive ?? true,

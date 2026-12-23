@@ -1,3 +1,4 @@
+import { phoneKey } from '@/lib/phone-number';
 import { GuardianPhoneError, requireGuardianPhone } from '@/lib/guardian-phone';
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
@@ -156,7 +157,8 @@ export async function PUT(
       validationErrors.push(`Student email and parent email cannot be the same`);
     }
 
-    if (effectivePhone && effectiveParentPhone && effectivePhone === effectiveParentPhone) {
+    const studentPhone = phoneKey(effectivePhone, data.phoneCountryCode ?? currentStudent.phoneCountryCode);
+    if (studentPhone && studentPhone === phoneKey(effectiveParentPhone, data.parentPhoneCountryCode ?? currentStudent.parentPhoneCountryCode)) {
       validationErrors.push(`Student phone and parent phone cannot be the same`);
     }
 

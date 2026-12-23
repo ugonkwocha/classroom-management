@@ -3,8 +3,8 @@ import { NextRequest } from 'next/server';
 import { describe, expect, it, vi, beforeEach, afterAll } from 'vitest';
 import prisma from '@/lib/prisma';
 import { ensureFamilyForStudentInput } from '@/lib/family-server';
-import { POST as create, DELETE as removeEmpty } from '@/app/api/families/route';
-import { ensurePaidFamily } from '@/lib/paid-registration-utils';
+import { GET as search, POST as create, DELETE as removeEmpty } from '@/app/api/families/route';
+import { ensurePaidFamily, findMatchingFamilies } from '@/lib/paid-registration-utils';
 import { PUT as edit, DELETE as remove } from '@/app/api/families/[id]/route';
 import { POST as merge } from '@/app/api/families/[id]/merge/route';
 import { PUT as move } from '@/app/api/students/[id]/family/route';
@@ -63,6 +63,22 @@ describe.skipIf(!enabled)('disposable household database', () => {
     expect((await edit(request({ guardians: [{ id: first, phone: ' ' }] }), params(a))).status).toBe(400);
     expect(await snapshot()).toEqual(before);
     expect((await create(request({ guardians: [valid] }))).status).toBe(201);
+  });
+
+  it('finds legacy and newly saved phone formats without pausing access for a formatting edit', async () => {
+    const match = async (phone: string) => (await findMatchingFamilies({ phone, phoneCountryCode: 'NG' })).map(f => f.id);
+    expect(await match('8000000000')).toContain(a);
+    expect(await match('+234 800 000 0000')).toContain(a);
+    const submitted = { firstName: 'Demo', lastName: 'Parent', phone: '8000000000' };
+    await expect(prisma.$transaction(tx => ensurePaidFamily(tx, submitted))).rejects.toThrow('Review the match');
+    expect((await edit(request({ guardians: [{ id: first, phone: submitted.phone }] }), params(a))).status).toBe(200);
+    expect((await snapshot())[0]).toMatchObject({ phoneNormalized: '2348000000000', needsReview: false, userId: parentId });
+    expect(await match('08000000000')).toContain(a);
+    const response = await search(new NextRequest('http://localhost/api/families?search=08000000000'));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toContainEqual(expect.objectContaining({ id: a }));
+    expect((await edit(request({ guardians: [{ id: first, phone: '+234 800 000 0000' }] }), params(a))).status).toBe(200);
+    expect((await snapshot())[0].needsReview).toBe(false);
   });
 
   it('allows a historical contact to be repaired before verification', async () => {

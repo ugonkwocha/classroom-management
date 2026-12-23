@@ -1,13 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import { phoneKey } from '@/lib/phone-number';
 import { guardianPhoneError, GuardianPhoneError } from '@/lib/guardian-phone';
 import { getActiveSessionUser } from '@/lib/auth';
 import { checkPermission, PERMISSIONS } from '@/lib/permissions';
 import { familyInclude, primaryGuardianLegacyData } from '@/lib/family-server';
 
-function guardianKey(guardian: { emailNormalized?: string | null; phoneNormalized?: string | null; phoneCountryCode?: string | null }) {
+function guardianKey(guardian: { emailNormalized?: string | null; phone?: string | null; phoneCountryCode?: string | null }) {
   if (guardian.emailNormalized) return `email:${guardian.emailNormalized}`;
-  if (guardian.phoneNormalized) return `phone:${guardian.phoneCountryCode || 'NG'}:${guardian.phoneNormalized}`;
+  const number = phoneKey(guardian.phone, guardian.phoneCountryCode);
+  if (number) return `phone:${guardian.phoneCountryCode || 'NG'}:${number}`;
   return '';
 }
 
@@ -64,7 +66,7 @@ export async function POST(
             email: guardian.email,
             emailNormalized: guardian.emailNormalized,
             phone: guardian.phone,
-            phoneNormalized: guardian.phoneNormalized,
+            phoneNormalized: phoneKey(guardian.phone, guardian.phoneCountryCode),
             phoneCountryCode: guardian.phoneCountryCode,
             relationship: guardian.relationship,
             isPrimary: false,

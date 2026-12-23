@@ -24,6 +24,7 @@
     "date-fns": "^2.30.0",
     "framer-motion": "^12.40.0",
     "jsonwebtoken": "^9.0.3",
+    "libphonenumber-js": "1.13.19",
     "next": "^16.5.3",
     "otpauth": "^9.4.1",
     "pdf-lib": "^1.17.1",

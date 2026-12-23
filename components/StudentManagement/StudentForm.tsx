@@ -7,7 +7,8 @@ import { useCourses, useFamilies, usePrograms, usePricing } from '@/lib/hooks';
 import { calculateAge, generateId } from '@/lib/utils';
 import { formatCurrency } from '@/lib/constants/pricing';
 import { validatePhoneNumber } from '@/lib/constants/countries';
-import { formatGuardianName, normalizeEmail, normalizePhone } from '@/lib/family-utils';
+import { phoneKey } from '@/lib/phone-number';
+import { formatGuardianName, normalizeEmail } from '@/lib/family-utils';
 import { getBatchEnrollmentAvailability } from '@/lib/program-enrollment-availability';
 
 interface StudentFormProps {
@@ -73,8 +74,8 @@ export function StudentForm({
 
   const siblingMatches = useMemo(() => {
     const parentEmail = normalizeEmail(formData.parentEmail);
-    const parentPhone = normalizePhone(formData.parentPhone);
     const parentCountry = parentPhoneCountry || 'NG';
+    const parentPhone = phoneKey(formData.parentPhone, parentCountry);
 
     if (!parentEmail && !parentPhone) return [];
 
@@ -86,7 +87,7 @@ export function StudentForm({
       );
       const phoneMatches = Boolean(
         parentPhone &&
-          normalizePhone(student.parentPhone) === parentPhone &&
+          phoneKey(student.parentPhone, student.parentPhoneCountryCode) === parentPhone &&
           (student.parentPhoneCountryCode || 'NG') === parentCountry
       );
 
@@ -103,8 +104,8 @@ export function StudentForm({
   const hasSiblingMatch = siblingMatches.length > 0;
   const familyMatches = useMemo(() => {
     const parentEmail = normalizeEmail(formData.parentEmail);
-    const parentPhone = normalizePhone(formData.parentPhone);
     const parentCountry = parentPhoneCountry || 'NG';
+    const parentPhone = phoneKey(formData.parentPhone, parentCountry);
 
     if (!parentEmail && !parentPhone) return [];
 
@@ -113,7 +114,7 @@ export function StudentForm({
         const emailMatches = Boolean(parentEmail && normalizeEmail(guardian.email) === parentEmail);
         const phoneMatches = Boolean(
           parentPhone &&
-            normalizePhone(guardian.phone) === parentPhone &&
+            phoneKey(guardian.phone, guardian.phoneCountryCode) === parentPhone &&
             (guardian.phoneCountryCode || 'NG') === parentCountry
         );
 

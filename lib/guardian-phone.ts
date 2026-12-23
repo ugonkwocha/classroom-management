@@ -1,4 +1,6 @@
+import { parsePhoneNumberFromString } from 'libphonenumber-js/min';
 import { validatePhoneNumber } from './constants/countries';
+import { parseContactNumber, phoneKey } from './phone-number';
 import { normalizePhone } from './family-utils';
 
 export function guardianPhoneError(phone: unknown, country: unknown = 'NG'): string {
@@ -25,18 +27,39 @@ export function requirePrimaryGuardianPhone(guardians: {
   }
 }
 
-// Suggest possible matches without changing persisted contacts or linking families.
-function phoneKey(phone: string | null | undefined, country: string) {
-  const digits = normalizePhone(phone);
-  return country === 'NG' ? digits.replace(/^234(?=\d{10}$)/, '0') : digits;
+// Historical keys contain the digits exactly as typed. Match them without a bulk rewrite.
+export function phoneVariants(value?: string | null, country?: string | null): string[] {
+  // The directory search box has no country picker. Respect an explicit international prefix.
+  const region = !country && value?.trim().startsWith('+')
+    ? parsePhoneNumberFromString(value, { extract: false })?.country
+    : country;
+  const parsed = parseContactNumber(value, region);
+  const keys = new Set([normalizePhone(value)]);
+  if (parsed) {
+    keys.add(parsed.number.slice(1));
+    keys.add(parsed.nationalNumber);
+    keys.add(normalizePhone(parsed.formatNational()));
+  }
+  return [...keys].filter(Boolean);
 }
 
+export function guardianPhoneMatch(value?: string | null, country?: string | null) {
+  const region = (country || 'NG').toUpperCase();
+  return {
+    phoneNormalized: { in: phoneVariants(value, region) },
+    ...(region === 'NG'
+      ? { OR: [{ phoneCountryCode: region }, { phoneCountryCode: null }] }
+      : { phoneCountryCode: region }),
+  };
+}
+
+// Suggest possible matches without changing persisted contacts or linking families.
 export function importFamilyMatches<T extends {
   id: string; isArchived: boolean; guardians: { phone?: string | null; phoneCountryCode?: string | null }[];
 }>(original: T[], families: T[], number: string, country: string): T[] {
-  if (guardianPhoneError(number, country)) return original;
-  const matches = new Map(original.map(family => [family.id, family]));
   const key = phoneKey(number, country);
+  if (!key) return original;
+  const matches = new Map(original.map(family => [family.id, family]));
   for (const family of families) {
     if (!family.isArchived && family.guardians.some(guardian =>
       (guardian.phoneCountryCode || 'NG') === country && phoneKey(guardian.phone, country) === key

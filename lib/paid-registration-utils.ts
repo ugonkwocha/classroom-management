@@ -1,5 +1,5 @@
 import prisma from '@/lib/prisma';
-import { requirePrimaryGuardianPhone } from '@/lib/guardian-phone';
+import { guardianPhoneMatch, requirePrimaryGuardianPhone } from '@/lib/guardian-phone';
 import { buildFamilyDisplayName, normalizeEmail, normalizePhone } from '@/lib/family-utils';
 import { guardianForSave, primaryGuardianLegacyData } from '@/lib/family-server';
 
@@ -68,9 +68,7 @@ export async function findMatchingFamilies({
         some: {
           OR: [
             ...(emailNormalized ? [{ emailNormalized }] : []),
-            ...(phoneNormalized
-              ? [{ phoneNormalized, phoneCountryCode: phoneCountryCode || 'NG' }]
-              : []),
+            ...(phoneNormalized ? [guardianPhoneMatch(phone, phoneCountryCode)] : []),
           ],
         },
       },
@@ -124,9 +122,7 @@ export async function ensurePaidFamily(
             some: {
               OR: [
                 ...(guardianData.emailNormalized ? [{ emailNormalized: guardianData.emailNormalized }] : []),
-                ...(guardianData.phoneNormalized
-                  ? [{ phoneNormalized: guardianData.phoneNormalized, phoneCountryCode: guardianData.phoneCountryCode || 'NG' }]
-                  : []),
+                guardianPhoneMatch(guardianData.phone, guardianData.phoneCountryCode),
               ],
             },
           },

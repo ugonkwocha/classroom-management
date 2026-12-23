@@ -19,6 +19,12 @@ This procedure protects the link between a child, their guardians and their paym
 
 If ownership is uncertain, pause the affected access and outbound communications through the academy's incident process. Preserve the original records and escalate to the super-admin. A matching email or phone alone cannot authorize a move, merger, payment reassignment or release of a child's records.
 
+## Phone numbers and future WhatsApp delivery
+
+With Nigeria selected, staff can enter ten digits, include the local leading zero or paste the international number. The form previews the international number. A formatting change alone preserves the current review state. Changing the actual number or the selected country still requires review.
+
+The CMS keeps the entered phone and country. New and updated guardian records use international digits for matching. Existing records retain their original values until edited. For a future WhatsApp integration, derive the E.164 destination from `parseContactNumber(phone, phoneCountryCode)?.number` and skip missing or invalid results. Do not prefix a stored number again. Keep the guardian’s confirmed WhatsApp number and messaging preference separate from the required phone field if they differ. Check the intended recipient, contact review status and opt-in before sending. Saving a number does not authorize messaging.
+
 ## Prepare an exception list
 
 1. Start with an approved, isolated, access-controlled restore of the database. Use a read-only account and check the database name and host privately. Keep outgoing mail, WordPress sync and scheduled jobs disabled. Use a clean working directory with no environment files from another environment.
@@ -36,7 +42,7 @@ If ownership is uncertain, pause the affected access and outbound communications
 | Finding | Admin check |
 | --- | --- |
 | `missing_family` | Establish the child's correct household from the original enrolment and a verified guardian. |
-| `shared_email` or `shared_phone` | Check each family independently. A shared contact can be legitimate. The phone comparison strips punctuation and considers the country code. Review format differences manually. |
+| `shared_email` or `shared_phone` | Check each family independently. A shared contact can be legitimate. The phone comparison checks local and international forms using the selected country. Check unrecognized formats manually. |
 | `missing_guardian_phone` | Obtain the guardian’s actual number through a trusted channel. Edit that person in Families and complete contact review. Never supply a placeholder. |
 | `guardian_review` | Confirm identity, active status, login ownership and access to all children in the family. Keep the hold if anything conflicts. |
 | `primary_count` | Review why a household has zero or more than one active primary guardian. Check archive status before acting. |

@@ -3,10 +3,10 @@ import { Prisma, type UserRole } from '@prisma/client';
 import prisma from '@/lib/prisma';
 import { getActiveSessionUser } from '@/lib/auth';
 import { checkPermission, PERMISSIONS } from '@/lib/permissions';
-import { normalizeEmail, normalizePhone, buildFamilyDisplayName } from '@/lib/family-utils';
+import { buildFamilyDisplayName } from '@/lib/family-utils';
 import { editGuardian } from '@/lib/family-edit';
 import { guardianForSave, primaryGuardianLegacyData } from '@/lib/family-server';
-import { requireGuardianPhone } from '@/lib/guardian-phone';
+import { guardianPhoneMatch, requireGuardianPhone } from '@/lib/guardian-phone';
 import { ensureConfirmedEnrollment, requireText, toOptionalText } from '@/lib/paid-registration-utils';
 import { syncPaidCustomerToCrm } from '@/lib/fluent-crm-sync';
 import { sendPaidEnrollmentConfirmation } from '@/lib/paid-enrollment-confirmation';
@@ -184,7 +184,7 @@ export async function POST(request: NextRequest) {
               some: {
                 OR: [
                   ...(guardianData.emailNormalized ? [{ emailNormalized: guardianData.emailNormalized }] : []),
-                  ...(guardianData.phoneNormalized ? [{ phoneNormalized: guardianData.phoneNormalized }] : []),
+                  guardianPhoneMatch(guardianData.phone, guardianData.phoneCountryCode),
                 ],
               },
             },

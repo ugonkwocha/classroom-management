@@ -1,4 +1,4 @@
-import { GuardianPhoneError } from '@/lib/guardian-phone';
+import { GuardianPhoneError, phoneVariants } from '@/lib/guardian-phone';
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getActiveSessionUser } from '@/lib/auth';
@@ -76,7 +76,10 @@ export async function GET(request: NextRequest) {
                   ? [{ guardians: { some: { emailNormalized: { contains: normalizedEmail } } } }]
                   : []),
                 ...(shouldSearchPhone
-                  ? [{ guardians: { some: { phoneNormalized: { contains: normalizedPhone } } } }]
+                  ? [{ guardians: { some: { OR: [
+                      { phoneNormalized: { contains: normalizedPhone } },
+                      { phoneNormalized: { in: phoneVariants(search) } },
+                    ] } } }]
                   : []),
               ],
             }

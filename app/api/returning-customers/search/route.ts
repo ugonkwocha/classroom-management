@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getActiveSessionUser } from '@/lib/auth';
 import { checkPermission, PERMISSIONS } from '@/lib/permissions';
+import { phoneVariants } from '@/lib/guardian-phone';
 import { normalizeEmail, normalizePhone } from '@/lib/family-utils';
 import { searchExternalRegistrations } from '@/lib/wordpress-registrations';
 import { findMatchingFamilies } from '@/lib/paid-registration-utils';
@@ -28,6 +29,7 @@ function familySearchWhere(query: string) {
       ] : []),
       ...(phone.length >= 5 ? [
         { guardians: { some: { phoneNormalized: { contains: phone } } } },
+        { guardians: { some: { phoneNormalized: { in: phoneVariants(query) } } } },
         { students: { some: { phone: { contains: query } } } },
         { students: { some: { phone: { contains: phone } } } },
         { students: { some: { parentPhone: { contains: query } } } },

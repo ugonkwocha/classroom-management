@@ -8,6 +8,7 @@ import { useFamilies, useStudents } from '@/lib/hooks';
 import { useAuth } from '@/lib/hooks/useAuth';
 import { fetchWithAuth } from '@/lib/fetch-with-auth';
 import { PERMISSIONS } from '@/lib/permissions';
+import { formatPhoneNumberForDisplay } from '@/lib/constants/countries';
 import { guardianPhoneError } from '@/lib/guardian-phone';
 import { formatGuardianName } from '@/lib/family-utils';
 import { Button, Input, Modal, PhoneInput, Select } from '@/components/ui';
@@ -38,6 +39,12 @@ function getPrimaryGuardian(family: Family) {
   return family.guardians.find((guardian) => guardian.isPrimary && guardian.isActive)
     || family.guardians.find((guardian) => guardian.isActive)
     || family.guardians[0];
+}
+
+function guardianPhoneDisplay(guardian?: ParentGuardian) {
+  return guardian?.phone?.trim()
+    ? formatPhoneNumberForDisplay(guardian.phone, guardian.phoneCountryCode || 'NG')
+    : 'Phone required';
 }
 
 export function FamiliesManagement() {
@@ -426,7 +433,7 @@ export function FamiliesManagement() {
                     </td>
                     <td className="px-5 py-4 align-middle text-slate-600">
                       <p className="break-words">{primary?.email || 'No email'}</p>
-                      <p className="mt-1 text-xs text-slate-500">{primary?.phone?.trim() || 'Phone required'}</p>
+                      <p className="mt-1 text-xs text-slate-500">{guardianPhoneDisplay(primary)}</p>
                     </td>
                     <td className="px-5 py-4 align-middle">
                       <span className="inline-flex min-w-[5.75rem] items-center justify-center whitespace-nowrap rounded-full border border-blue-100 bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700">
@@ -638,7 +645,7 @@ export function FamiliesManagement() {
                         </div>
                         <div className="mt-4 space-y-2 text-sm text-slate-600">
                           <p className="flex items-center gap-2"><FiMail className="h-4 w-4" /> {guardian.email || 'No email'}</p>
-                          <p className="flex items-center gap-2"><FiPhone className="h-4 w-4" /> {guardian.phone?.trim() || 'Phone required'}</p>
+                          <p className="flex items-center gap-2"><FiPhone className="h-4 w-4" /> {guardianPhoneDisplay(guardian)}</p>
                         </div>
                         {phoneIssue && (
                           <p className="mt-2 text-xs font-semibold text-amber-800">Edit this guardian to add a valid phone number before verification or selection as primary.</p>

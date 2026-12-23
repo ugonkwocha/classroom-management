@@ -77,8 +77,14 @@ async function smoke() {
     await page.getByText('Guardian Phone is required.', { exact: true }).waitFor();
     await phone.fill('123');
     assert.equal(await phone.evaluate(input => input.validity.valid), false);
-    await phone.fill('+234 800 000 0009');
-    assert.equal(await phone.evaluate(input => input.validity.valid), true);
+    assert.ok(!(await phone.getAttribute('placeholder')).includes('+234'));
+    for (const value of ['8000000009', '08000000009', '+234 800 000 0009']) {
+      await phone.fill(value);
+      await phone.press('Tab');
+      assert.equal(await phone.evaluate(input => input.validity.valid), true);
+      await form.getByText('International number +234 800 000 0009', { exact: true }).waitFor();
+    }
+    console.log('PASS  Local and international input show one identical Nigerian number');
     const country = page.getByRole('combobox', { name: 'Guardian Phone country' });
     await country.selectOption('CA');
     assert.equal(await phone.evaluate(input => input.validity.valid), false);
@@ -101,11 +107,14 @@ async function smoke() {
     }
     await page.getByRole('button', { name: 'Edit guardian', exact: true }).first().click();
     const savedNumber = await phone.inputValue();
+    assert.equal(savedNumber, '08000000009');
     await phone.fill('');
     await page.getByRole('button', { name: 'Save Changes' }).click();
     assert.equal(await phone.evaluate(input => input.validity.valueMissing), true);
     assert.deepEqual(await guardians(), before);
-    await phone.fill(savedNumber);
+    await phone.fill('8000000009');
+    await phone.press('Tab');
+    assert.equal(await phone.evaluate(input => input.validity.valid), true);
     console.log('PASS  Clearing the guardian phone on mobile leaves the guardian unchanged');
     await page.getByLabel('Guardian First Name', { exact: true }).fill('Corrected');
     const response = page.waitForResponse(r => r.request().method() === 'PUT' && r.url().endsWith('/api/families/demo-family-1'));
@@ -114,6 +123,9 @@ async function smoke() {
     const after = await guardians();
     assert.equal(after[0].id, before[0].id);
     assert.equal(after[0].firstName, 'Corrected');
+    assert.equal(after[0].needsReview, false);
+    assert.equal(after[0].phoneNormalized, '2348000000009');
+    await page.getByRole('row').filter({ hasText: 'Verified demo 390' }).getByText('+234 800 000 0009', { exact: true }).waitFor({ state: 'attached' });
     assert.equal(after[0].userId, before[0].userId);
     assert.deepEqual(after[1], before[1]);
     console.log('PASS  Editing a guardian by ID keeps the other record intact');

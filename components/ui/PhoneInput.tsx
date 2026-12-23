@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, useState } from 'react';
-import { getCountry, getSortedCountries, validatePhoneNumber } from '@/lib/constants/countries';
+import { getSortedCountries, localPhoneExample, validatePhoneNumber } from '@/lib/constants/countries';
 
 interface PhoneInputProps {
   label: string;
@@ -30,10 +30,12 @@ export function PhoneInput({
   const [touched, setTouched] = useState(false);
 
   const id = useId();
-  const message = value.trim()
-    ? validatePhoneNumber(value, countryCode).message
-    : required ? `${label} is required.` : '';
+  const validation = value.trim() ? validatePhoneNumber(value, countryCode) : null;
+  const message = validation?.message ?? (required ? `${label} is required.` : '');
   const displayError = error || (touched ? message : '');
+  const hint = validation?.international
+    ? `International number ${validation.international}`
+    : 'The selected country code is added automatically.';
 
   return (
     <div className={className}>
@@ -65,13 +67,13 @@ export function PhoneInput({
             type="tel"
             required={required}
             aria-invalid={Boolean(displayError)}
-            aria-describedby={displayError ? `${id}-error` : undefined}
+            aria-describedby={`${id}-feedback`}
             ref={input => { input?.setCustomValidity(required ? message : ''); }}
             onInvalid={() => setTouched(true)}
             value={value}
             onChange={event => onChange(event.target.value)}
             onBlur={() => setTouched(true)}
-            placeholder={placeholder || getCountry(countryCode)?.example}
+            placeholder={placeholder || localPhoneExample(countryCode)}
             className={`w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 transition-colors ${
               displayError
                 ? 'border-red-500 focus:ring-red-500'
@@ -81,8 +83,10 @@ export function PhoneInput({
         </div>
       </div>
 
-      {displayError && (
-        <p id={`${id}-error`} role="alert" className="text-red-600 text-xs mt-1">{displayError}</p>
+      {displayError ? (
+        <p id={`${id}-feedback`} role="alert" className="mt-1 text-xs text-red-600">{displayError}</p>
+      ) : (
+        <p id={`${id}-feedback`} className="mt-1 text-xs text-slate-600">{hint}</p>
       )}
     </div>
   );

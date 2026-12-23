@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 // The old command name is retained so existing runbooks cannot silently reassign learners.
+const { phoneKey } = require('../lib/phone-number');
 const { PrismaClient } = require('@prisma/client');
 
 function previewFamilies(students, guardians, receipts) {
@@ -19,7 +20,7 @@ function previewFamilies(students, guardians, receipts) {
   }
   function index(row, email, phone, country) {
     recordContact('email', email?.trim().toLowerCase(), row);
-    const digits = phone?.replace(/\D/g, '');
+    const digits = phoneKey(phone, country) || phone?.replace(/\D/g, '');
     if (digits) recordContact('phone', (country || 'NG') + ':' + digits, row);
   }
   for (const s of students) {
