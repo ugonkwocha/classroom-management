@@ -35,8 +35,36 @@ module.exports = async function roleSmoke(browser, db, base, admin) {
     return result.payload;
   }
   const superPage = await signIn(root);
+  async function checkWorkspaceLinks(page, width) {
+    await page.setViewportSize({ width, height: 844 });
+    const navigation = page.getByRole('navigation', { name: 'Main navigation' });
+    const menu = page.getByRole('button', { name: 'Open navigation' });
+    for (const [name, route, heading] of [
+      ['Admissions', '/admissions', 'Find a family'],
+      ['Group supervision', '/supervision', /^Current group classes/],
+    ]) {
+      if (width < 1024) await menu.click();
+      const link = navigation.getByRole('link', { name, exact: true });
+      assert.equal(await link.getAttribute('href'), route);
+      await link.click();
+      await page.waitForURL(base + route);
+      await page.getByRole('heading', { name: heading }).waitFor();
+      await page.getByRole('link', { name: '← Admin dashboard' }).click();
+      await page.waitForURL(base + '/?tab=dashboard');
+      if (width < 1024) {
+        await menu.waitFor();
+        assert.equal(await navigation.isVisible(), false);
+      }
+    }
+  }
+  for (const width of [1280, 390]) {
+    await checkWorkspaceLinks(admin, width);
+    await checkWorkspaceLinks(superPage, width);
+  }
+  console.log('PASS  Admin and Super-admin can open both sidebar workspaces and return on desktop and mobile');
   const staffPage = await signIn(worker);
   await staffPage.waitForURL(base + '/account');
+  assert.equal(await staffPage.getByRole('navigation', { name: 'Main navigation' }).count(), 0);
   await call(staffPage, 'families', 403);
   const path = 'users/' + worker.id;
   const edit = { firstName: worker.firstName, lastName: worker.lastName, email: worker.email, isActive: true,

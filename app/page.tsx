@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, Suspense } from 'react';
 import type { ComponentType } from 'react';
 import Image from 'next/image';
+import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
 import {
   FiAlertTriangle,
@@ -15,6 +16,7 @@ import {
   FiCreditCard,
   FiDollarSign,
   FiEdit3,
+  FiEye,
   FiGrid,
   FiHome,
   FiLayers,
@@ -29,6 +31,7 @@ import {
   FiTarget,
   FiUser,
   FiUserCheck,
+  FiUserPlus,
   FiUsers,
   FiX,
 } from 'react-icons/fi';
@@ -73,11 +76,12 @@ type Tab =
   | 'settings';
 
 type NavItem = {
-  id: Tab;
   label: string;
   icon: ComponentType<{ className?: string }>;
-  disabled?: boolean;
-};
+} & (
+  | { id: Tab; disabled?: boolean; href?: never }
+  | { href: '/admissions' | '/supervision'; id?: never; disabled?: never }
+);
 
 type OperationalAlert = {
   id: string;
@@ -451,16 +455,18 @@ function HomeContent() {
 
   const navItems: NavItem[] = [
     { id: 'dashboard', label: 'Dashboard', icon: FiGrid },
-  { id: 'students', label: 'Students', icon: FiUsers },
-  { id: 'families', label: 'Families', icon: FiHome },
+    { id: 'students', label: 'Students', icon: FiUsers },
+    { id: 'families', label: 'Families', icon: FiHome },
+    { href: '/admissions', label: 'Admissions', icon: FiUserPlus },
     { id: 'confirmed-registrations', label: 'Confirmed Registrations', icon: FiCreditCard },
-  { id: 'enrollments', label: 'Enrollments', icon: FiClipboard },
+    { id: 'enrollments', label: 'Enrollments', icon: FiClipboard },
     { id: 'courses', label: 'Courses', icon: FiBookOpen },
     ...(hasPermission(PERMISSIONS.UPDATE_COURSE)
       ? [{ id: 'program-levels' as Tab, label: 'Program Levels', icon: FiTarget }]
       : []),
     { id: 'programs', label: 'Programs', icon: FiLayers },
     { id: 'classes', label: 'Classes', icon: FiCalendar },
+    { href: '/supervision', label: 'Group supervision', icon: FiEye },
     { id: 'teachers', label: 'Tutors', icon: FiUserCheck },
     ...(user?.role === 'SUPERADMIN' ? [{ id: 'pricing' as Tab, label: 'Pricing', icon: FiDollarSign }] : []),
     ...(canReadEmailTemplates ? [{ id: 'email-templates' as Tab, label: 'Email Templates', icon: FiEdit3 }] : []),
@@ -786,27 +792,37 @@ function HomeContent() {
         <p className="text-sm text-blue-100">Class Management System</p>
       </div>
 
-      <nav className="flex-1 space-y-1 px-4">
+      <nav aria-label="Main navigation" className="flex-1 space-y-1 px-4">
         {navItems.map((item) => {
           const Icon = item.icon;
           const isActive = activeTab === item.id;
+          const className = `group flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left text-sm font-semibold transition ${
+            isActive
+              ? 'bg-blue-600 text-white shadow-lg shadow-blue-950/20'
+              : item.disabled
+              ? 'cursor-not-allowed text-blue-200/45'
+              : 'text-blue-50 hover:bg-white/10 hover:text-white'
+          }`;
+          const content = (
+            <>
+              <Icon className="h-5 w-5 shrink-0" />
+              <span>{item.label}</span>
+            </>
+          );
 
-          return (
+          return item.href ? (
+            <Link key={item.href} href={item.href} className={className} onNavigate={() => setIsSidebarOpen(false)}>
+              {content}
+            </Link>
+          ) : (
             <button
               key={item.id}
               type="button"
               onClick={() => handleTabChange(item.id)}
               disabled={item.disabled}
-              className={`group flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left text-sm font-semibold transition ${
-                isActive
-                  ? 'bg-blue-600 text-white shadow-lg shadow-blue-950/20'
-                  : item.disabled
-                  ? 'cursor-not-allowed text-blue-200/45'
-                  : 'text-blue-50 hover:bg-white/10 hover:text-white'
-              }`}
+              className={className}
             >
-              <Icon className="h-5 w-5 shrink-0" />
-              <span>{item.label}</span>
+              {content}
             </button>
           );
         })}
