@@ -1,5 +1,7 @@
 'use client';
 
+import { useDirectoryFilter } from '@/components/academy/DirectoryState';
+
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   FiAlertTriangle,
@@ -96,9 +98,9 @@ export function EmailLogsManagement() {
     DELIVERED: 0,
     BOUNCED: 0,
   });
-  const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [eventFilter, setEventFilter] = useState<string>('all');
-  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useDirectoryFilter<string>('emails.statusFilter', 'all');
+  const [eventFilter, setEventFilter] = useDirectoryFilter<string>('emails.eventFilter', 'all');
+  const [search, setSearch] = useDirectoryFilter<string>('emails.search', '');
   const [isLoading, setIsLoading] = useState(true);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [resendingId, setResendingId] = useState<string | null>(null);

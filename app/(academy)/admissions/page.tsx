@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { OperationalWorkspace, workspaceRequest, card, inputStyle, actionStyle } from '@/components/OperationalWorkspace';
 import { WhatsAppFields } from '@/components/WhatsAppFields';
 import { PhoneInput } from '@/components/ui';
@@ -18,6 +18,12 @@ const endpoint = '/api/portal/admissions';
 const blank = { phone: '', phoneCountryCode: 'NG' };
 
 function Admissions() {
+  const requests = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    requests.current = controller;
+    return () => controller.abort();
+  }, []);
   const [matches, setMatches] = useState<Match[]>();
   const [detail, setDetail] = useState<Case>();
   const [newFamily, setNewFamily] = useState(false);
@@ -32,7 +38,7 @@ function Admissions() {
     try { await task(); } catch (err: any) { setMessage(err.message); } finally { setBusy(false); }
   }
   async function open(id: string) {
-    setDetail(await workspaceRequest(endpoint + '?family=' + encodeURIComponent(id)));
+    setDetail(await workspaceRequest(endpoint + '?family=' + encodeURIComponent(id), undefined, requests.current?.signal));
     setNewFamily(false);
     setMatches(undefined);
   }
@@ -61,7 +67,7 @@ function Admissions() {
           setDetail(undefined);
           setMatches(undefined);
           setNewFamily(false);
-          setMatches((await workspaceRequest(endpoint + '?q=' + encodeURIComponent(q))).matches);
+          setMatches((await workspaceRequest(endpoint + '?q=' + encodeURIComponent(q), undefined, requests.current?.signal)).matches);
         });
       }}>
         <input required minLength={3} maxLength={80} name="q" aria-label="Family search" placeholder="Family name, learner name or guardian email"

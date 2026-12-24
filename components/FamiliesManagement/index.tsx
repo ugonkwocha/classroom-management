@@ -1,5 +1,7 @@
 'use client';
 
+import { useDirectoryFilter, showRecord, closeRecord } from '@/components/academy/DirectoryState';
+
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -52,8 +54,8 @@ function guardianPhoneDisplay(guardian?: ParentGuardian) {
 export function FamiliesManagement() {
   const searchParams = useSearchParams();
   const requestedFamilyId = searchParams.get('familyId');
-  const [search, setSearch] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [search, setSearch] = useDirectoryFilter<string>('families.search', '');
+  const [debouncedSearch, setDebouncedSearch] = useState(search);
   const [selectedFamily, setSelectedFamily] = useState<Family | null>(null);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isEditingFamily, setIsEditingFamily] = useState(false);
@@ -114,6 +116,13 @@ export function FamiliesManagement() {
   }, [search]);
 
   useEffect(() => {
+    if (!requestedFamilyId) {
+      setSelectedFamily(null);
+      setIsEditingFamily(false);
+    }
+  }, [requestedFamilyId]);
+
+  useEffect(() => {
     if (!requestedFamilyId || selectedFamily?.id === requestedFamilyId) return;
 
     const listedFamily = families.find((family) => family.id === requestedFamilyId);
@@ -126,7 +135,7 @@ export function FamiliesManagement() {
 
     const loadRequestedFamily = async () => {
       try {
-        const response = await fetchWithAuth(`/api/families/${requestedFamilyId}`);
+        const response = await fetchWithAuth(`/api/families/${encodeURIComponent(requestedFamilyId)}`);
         const family = await response.json();
         if (!response.ok) throw new Error(family.error || 'Family not found');
         if (isMounted) setSelectedFamily(family);
@@ -271,7 +280,8 @@ export function FamiliesManagement() {
       await addStudent(studentData);
       await mutate();
       setIsAddStudentOpen(false);
-      setSelectedFamily(null);
+      if (requestedFamilyId) closeRecord('families');
+      else setSelectedFamily(null);
     } catch (error) {
       if (error instanceof Error) {
         try {
@@ -427,7 +437,7 @@ export function FamiliesManagement() {
                 return (
                   <tr key={family.id} className="transition hover:bg-slate-50">
                     <td className="px-5 py-4 align-middle">
-                      <button type="button" onClick={() => setSelectedFamily(family)} className="flex items-center gap-3 text-left">
+                      <button type="button" onClick={() => showRecord('families', family.id)} className="flex items-center gap-3 text-left">
                         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
                           <FiHome className="h-5 w-5" />
                         </span>
@@ -465,7 +475,7 @@ export function FamiliesManagement() {
                     </td>
                     <td className="px-5 py-4 align-middle">
                       <div className="flex justify-end gap-2">
-                        <Button type="button" variant="outline" size="sm" onClick={() => setSelectedFamily(family)}>
+                        <Button type="button" variant="outline" size="sm" onClick={() => showRecord('families', family.id)}>
                           View
                         </Button>
                         {canEdit && !family.isArchived && (
@@ -541,7 +551,8 @@ export function FamiliesManagement() {
       <Modal
         isOpen={!!selectedFamily}
         onClose={() => {
-          setSelectedFamily(null);
+          if (requestedFamilyId) closeRecord('families');
+          else setSelectedFamily(null);
           setIsEditingFamily(false);
         }}
         title={isEditingFamily ? 'Edit Family' : selectedFamily?.displayName || 'Family'}

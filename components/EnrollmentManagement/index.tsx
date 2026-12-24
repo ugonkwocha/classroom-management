@@ -1,5 +1,7 @@
 'use client';
 
+import { useDirectoryFilter } from '@/components/academy/DirectoryState';
+
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
@@ -229,13 +231,13 @@ export function EnrollmentManagement() {
   const { programs, isLoaded: programsLoaded } = usePrograms();
   const { courses } = useCourses();
   const { teachers } = useTeachers();
-  const [search, setSearch] = useState('');
-  const [programFilter, setProgramFilter] = useState('ALL');
-  const [yearFilter, setYearFilter] = useState('ALL');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | EnrollmentStatus>('ALL');
-  const [paymentFilter, setPaymentFilter] = useState<'ALL' | PaymentStatus>('ALL');
-  const [assignmentFilter, setAssignmentFilter] = useState<AssignmentFilter>('ALL');
-  const [viewMode, setViewMode] = useState<ViewMode>('ALL');
+  const [search, setSearch] = useDirectoryFilter<string>('enrollments.search', '');
+  const [programFilter, setProgramFilter] = useDirectoryFilter<string>('enrollments.programFilter', 'ALL');
+  const [yearFilter, setYearFilter] = useDirectoryFilter<string>('enrollments.yearFilter', 'ALL');
+  const [statusFilter, setStatusFilter] = useDirectoryFilter<'ALL' | EnrollmentStatus>('enrollments.statusFilter', 'ALL');
+  const [paymentFilter, setPaymentFilter] = useDirectoryFilter<'ALL' | PaymentStatus>('enrollments.paymentFilter', 'ALL');
+  const [assignmentFilter, setAssignmentFilter] = useDirectoryFilter<AssignmentFilter>('enrollments.assignmentFilter', 'ALL');
+  const [viewMode, setViewMode] = useDirectoryFilter<ViewMode>('enrollments.viewMode', 'ALL');
   const [waitlistEnrollments, setWaitlistEnrollments] = useState<WaitlistEnrollment[]>([]);
   const [waitlistLoading, setWaitlistLoading] = useState(false);
   const [waitlistError, setWaitlistError] = useState<string | null>(null);

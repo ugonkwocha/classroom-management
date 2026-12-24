@@ -1,8 +1,8 @@
 'use client';
 
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, type ReactNode } from 'react';
+import { fetchWithAuth } from '@/lib/fetch-with-auth';
 import { useAuth } from '@/lib/hooks/useAuth';
 import { workspaceHome } from '@/lib/workspaces';
 import { ProfileMenu, SecurityReminder } from '@/components/AccountNavigation';
@@ -22,6 +22,7 @@ export function OperationalWorkspace({ title, access, children }: {
     if (!isLoading && !allowed) router.replace(user?.mfaSetupRequired ? '/account/security' : workspaceHome(user?.role));
   }, [isLoading, allowed, router, user]);
   if (!allowed) return <main className="p-8">Checking access…</main>;
+  if (admin) return <div className="space-y-5"><SecurityReminder />{children}</div>;
   return <main className="min-h-screen bg-slate-50 text-slate-900">
     <header className="bg-[#06244a] text-white">
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-4">
@@ -31,16 +32,15 @@ export function OperationalWorkspace({ title, access, children }: {
       </div>
     </header>
     <div className="mx-auto max-w-6xl space-y-5 px-5 py-6">
-      {admin && <Link href="/?tab=dashboard" className="text-sm font-semibold text-blue-700">← Admin dashboard</Link>}
       <SecurityReminder />
       {children}
     </div>
   </main>;
 }
 
-export async function workspaceRequest(path: string, body?: object) {
-  const result = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body) } : { cache: 'no-store' });
+export async function workspaceRequest(path: string, body?: object, signal?: AbortSignal) {
+  const result = await fetchWithAuth(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body) } : { cache: 'no-store', signal });
   const data = await result.json();
   if (!result.ok) throw new Error(data.error || 'Unable to complete request.');
   return data;

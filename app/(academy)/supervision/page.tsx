@@ -17,7 +17,11 @@ function Groups() {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    workspaceRequest(endpoint).then(setData).catch(e => setMessage(e.message));
+    const controller = new AbortController();
+    workspaceRequest(endpoint, undefined, controller.signal).then(setData).catch(e => {
+      if (!controller.signal.aborted) setMessage(e.message);
+    });
+    return () => controller.abort();
   }, []);
   function form(key: 'reportId' | 'classId', id: string) {
     const label = key === 'reportId' ? 'Outcome visible to the reporter' : 'What happened and when?';

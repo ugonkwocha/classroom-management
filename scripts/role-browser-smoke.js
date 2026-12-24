@@ -34,7 +34,26 @@ module.exports = async function roleSmoke(browser, db, base, admin) {
     assert.equal(result.status, status, method + ' ' + path + ' ' + (result.payload?.error || result.status));
     return result.payload;
   }
+  async function checkRestrictedLinks(page, home) {
+    for (const path of ['/?tab=students&id=demo-child-1', '/admissions', '/supervision']) {
+      if (path === home) continue;
+      const requests = [];
+      const listen = request => {
+        const pathname = new URL(request.url()).pathname;
+        if (/^\/api\/(students|families|classes|users|email-logs|confirmed-registrations)(\/|$)/.test(pathname)) requests.push(pathname);
+      };
+      page.on('request', listen);
+      await page.goto(base + path);
+      await page.waitForURL(base + home);
+      await page.getByRole('button', { name: 'Account menu' }).waitFor();
+      assert.equal(await page.locator('nav[aria-label="Main navigation"]').count(), 0);
+      assert.deepEqual(requests, []);
+      page.off('request', listen);
+    }
+  }
   const superPage = await signIn(root);
+  await require('./navigation-browser-smoke')(admin, base, false);
+  await require('./navigation-browser-smoke')(superPage, base, true);
   async function checkWorkspaceLinks(page, width) {
     await page.setViewportSize({ width, height: 844 });
     const navigation = page.getByRole('navigation', { name: 'Main navigation' });
@@ -49,7 +68,12 @@ module.exports = async function roleSmoke(browser, db, base, admin) {
       await link.click();
       await page.waitForURL(base + route);
       await page.getByRole('heading', { name: heading }).waitFor();
-      await page.getByRole('link', { name: '← Admin dashboard' }).click();
+      if (width < 1024) {
+        assert.equal(await navigation.isVisible(), false);
+        await menu.click();
+      }
+      assert.equal(await navigation.getByRole('link', { name, exact: true }).getAttribute('aria-current'), 'page');
+      await navigation.getByRole('link', { name: 'Dashboard', exact: true }).click();
       await page.waitForURL(base + '/?tab=dashboard');
       if (width < 1024) {
         await menu.waitFor();
@@ -65,6 +89,7 @@ module.exports = async function roleSmoke(browser, db, base, admin) {
   const staffPage = await signIn(worker);
   await staffPage.waitForURL(base + '/account');
   assert.equal(await staffPage.getByRole('navigation', { name: 'Main navigation' }).count(), 0);
+  await checkRestrictedLinks(staffPage, '/account');
   await call(staffPage, 'families', 403);
   const path = 'users/' + worker.id;
   const edit = { firstName: worker.firstName, lastName: worker.lastName, email: worker.email, isActive: true,
@@ -89,6 +114,7 @@ module.exports = async function roleSmoke(browser, db, base, admin) {
     create: { priceType: 'FULL_PRICE', label: 'Standard', amount: 40000, description: 'Test' } });
   const support = await signIn(worker);
   await support.waitForURL(base + '/admissions');
+  await checkRestrictedLinks(support, '/admissions');
   await support.getByLabel('Family search').fill('Verified demo');
   await support.getByRole('button', { name: 'Search', exact: true }).click();
   await support.getByRole('button', { name: /Verified demo 390/ }).click();
@@ -126,10 +152,41 @@ module.exports = async function roleSmoke(browser, db, base, admin) {
   assert.equal((await db.completionDraft.findUniqueOrThrow({ where: { enrollmentId: row.id } })).preparedBy, worker.id);
   console.log('PASS  Mobile Support, pending waitlist, payment restrictions, group placement and draft-only completion');
 
+  // Hold a live search while the worker switches roles. It must never repopulate the next workspace.
+  let release;
+  const blocked = new Promise(resolve => { release = resolve; });
+  const pattern = '**/api/portal/admissions?q=*';
+  await support.route(pattern, async route => {
+    await blocked;
+    await route.continue().catch(() => {});
+  });
+  const pendingSearch = support.waitForRequest(pattern);
+  await support.getByLabel('Family search').fill('Verified');
+  await support.getByRole('button', { name: 'Search', exact: true }).click();
+  await pendingSearch;
   await support.getByRole('button', { name: 'Account menu' }).click();
   await support.getByRole('button', { name: 'Switch to Supervisor' }).click();
   await support.waitForURL(base + '/supervision');
   await support.getByRole('heading', { name: 'Demo class', exact: true }).waitFor();
+  release();
+  await support.unroute(pattern);
+  await checkRestrictedLinks(support, '/supervision');
+  await support.getByRole('button', { name: 'Account menu' }).click();
+  await support.getByRole('button', { name: 'Switch to Customer Support' }).click();
+  await support.waitForURL(base + '/admissions');
+  await support.reload();
+  await support.getByLabel('Family search').waitFor();
+  await support.goBack();
+  await support.waitForURL(base + '/admissions');
+  await support.getByLabel('Family search').waitFor();
+  assert.equal(await support.getByLabel('Family search').inputValue(), '');
+  assert.equal(await support.getByText('Verified demo 390').count(), 0);
+  assert.equal(await support.locator('nav[aria-label="Main navigation"]').count(), 0);
+  await support.getByRole('button', { name: 'Account menu' }).click();
+  await support.getByRole('button', { name: 'Switch to Supervisor' }).click();
+  await support.waitForURL(base + '/supervision');
+  await support.getByRole('heading', { name: 'Demo class', exact: true }).waitFor();
+  console.log('PASS  Pending search cleared across Support and Supervisor switches, reload and Back');
   const supervised = await call(support, supervision, 200);
   assert.deepEqual(supervised.classes[0].roster, [{ name: 'Child 1', attendance: null }]);
   assert.doesNotMatch(JSON.stringify(supervised), /stale-entry|studentId|email|phone|paymentStatus|familyId/);
@@ -153,6 +210,7 @@ module.exports = async function roleSmoke(browser, db, base, admin) {
   } });
   const teaching = await signIn(tutor);
   await teaching.waitForURL(base + '/tutor');
+  await checkRestrictedLinks(teaching, '/tutor');
   await call(teaching, 'portal/parent/dashboard', 403);
   const teachingData = await call(teaching, 'portal/tutor/dashboard', 200);
   assert.ok(JSON.stringify(teachingData).includes(group.name));
@@ -161,12 +219,14 @@ module.exports = async function roleSmoke(browser, db, base, admin) {
   await teaching.getByRole('button', { name: 'Account menu' }).click();
   await teaching.getByRole('button', { name: 'Switch to Parent' }).click();
   await teaching.waitForURL(base + '/parent');
+  await checkRestrictedLinks(teaching, '/parent');
   await call(teaching, 'portal/tutor/dashboard', 403);
   await call(teaching, 'portal/parent/dashboard', 404);
   await db.parentGuardian.delete({ where: { id: guardian.id } });
   const learner = await create('STUDENT', 'Learner');
   const learning = await signIn(learner);
   await learning.waitForURL(base + '/account');
+  await checkRestrictedLinks(learning, '/account');
   await call(learning, 'auth/workspace', 403, { from: 'STUDENT', workspace: 'parent' });
   await call(learning, 'portal/parent/dashboard', 403);
   await call(learning, admissions, 403);
@@ -182,5 +242,27 @@ module.exports = async function roleSmoke(browser, db, base, admin) {
   assert.equal(await db.accessEvent.count({ where: { targetId: worker.id } }), 3);
   await call(admin, 'users/' + other.id, 200, { action: 'suspend', reason: 'End test', updatedAt: other.updatedAt.toISOString() }, 'PATCH');
   await call(observer, 'auth/me', 401);
+  await observer.goto(base + '/supervision');
+  await observer.waitForURL(base + '/login');
+  assert.equal(await observer.locator('nav[aria-label="Main navigation"]').count(), 0);
   console.log('PASS  Duty revocation and operational suspension take effect on the next request and retain audit history');
+  const loggedOut = superPage.waitForResponse(r => r.url().endsWith('/api/auth/logout'));
+  await superPage.getByRole('button', { name: 'Open navigation' }).click();
+  await superPage.getByRole('button', { name: 'Sign Out', exact: true }).click();
+  assert.ok((await loggedOut).ok());
+  await superPage.waitForURL(base + '/login');
+  await superPage.goto(base + '/?tab=students&id=demo-child-1');
+  await superPage.waitForURL(base + '/login');
+  await call(superPage, 'auth/me', 401);
+
+  const policy = await db.role.findUniqueOrThrow({ where: { slug: 'admin' } });
+  await db.role.update({ where: { slug: 'admin' }, data: { mfaRequiredAt: new Date(0) } });
+  try {
+    await admin.goto(base + '/?tab=families');
+    await admin.waitForURL(base + '/account/security');
+    assert.equal(await admin.locator('nav[aria-label="Main navigation"]').count(), 0);
+  } finally {
+    await db.role.update({ where: { slug: 'admin' }, data: { mfaRequiredAt: policy.mfaRequiredAt } });
+  }
+  console.log('PASS  Sign Out clears access, signed-out and setup-only bookmarks stay outside the sidebar');
 };

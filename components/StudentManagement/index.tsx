@@ -1,5 +1,7 @@
 'use client';
 
+import { useDirectoryFilter, showRecord, closeRecord } from '@/components/academy/DirectoryState';
+
 import { useState, useEffect } from 'react';
 import { useStudents } from '@/lib/hooks';
 import { useAuth } from '@/lib/hooks/useAuth';
@@ -23,7 +25,7 @@ export function StudentManagement({ selectedStudentId }: StudentManagementProps)
   const [isDetailsModalOpen, setIsDetailsModalOpen] = useState(false);
   const [editingStudent, setEditingStudent] = useState<Student | undefined>();
   const [viewingStudent, setViewingStudent] = useState<Student | undefined>();
-  const [filter, setFilter] = useState<string>('');
+  const [filter, setFilter] = useDirectoryFilter<string>('students.filter', '');
   const [formApiErrors, setFormApiErrors] = useState<string[]>([]);
 
   const canCreate = hasPermission(PERMISSIONS.CREATE_STUDENT);
@@ -32,7 +34,10 @@ export function StudentManagement({ selectedStudentId }: StudentManagementProps)
 
   // Handle student ID from parent component (e.g., from dashboard modal)
   useEffect(() => {
-    if (selectedStudentId && isLoaded && students.length > 0) {
+    if (!selectedStudentId) {
+      setViewingStudent(undefined);
+      setIsDetailsModalOpen(false);
+    } else if (isLoaded) {
       const student = students.find((s) => s.id === selectedStudentId);
       if (student) {
         setViewingStudent(student);
@@ -103,8 +108,7 @@ export function StudentManagement({ selectedStudentId }: StudentManagementProps)
   };
 
   const handleView = (student: Student) => {
-    setViewingStudent(student);
-    setIsDetailsModalOpen(true);
+    showRecord('students', student.id);
   };
 
   const handleEdit = (student: Student) => {
@@ -114,6 +118,7 @@ export function StudentManagement({ selectedStudentId }: StudentManagementProps)
 
   const handleEditFromDetails = () => {
     if (viewingStudent) {
+      closeRecord('students');
       setIsDetailsModalOpen(false);
       setEditingStudent(viewingStudent);
       setIsFormModalOpen(true);
@@ -139,6 +144,7 @@ export function StudentManagement({ selectedStudentId }: StudentManagementProps)
   };
 
   const handleCloseDetailsModal = () => {
+    closeRecord('students');
     setIsDetailsModalOpen(false);
     setViewingStudent(undefined);
   };

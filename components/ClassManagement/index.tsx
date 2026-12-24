@@ -1,5 +1,7 @@
 'use client';
 
+import { useDirectoryFilter } from '@/components/academy/DirectoryState';
+
 import { useEffect, useState } from 'react';
 import { useClasses, useStudents, useTeachers, usePrograms, useCourses, useProgramLevelSettings } from '@/lib/hooks';
 import { useAuth } from '@/lib/hooks/useAuth';
@@ -28,12 +30,7 @@ import {
 import { generateClassNameWithNextSuffix } from '@/lib/utils';
 import { getProgramLevelLabel } from '@/lib/program-levels';
 
-interface ClassManagementProps {
-  initialSearch?: string;
-  searchRequestId?: number;
-}
-
-export function ClassManagement({ initialSearch = '', searchRequestId = 0 }: ClassManagementProps) {
+export function ClassManagement() {
   const { classes, isLoaded, addClass, updateClass, deleteClass, refreshClasses } = useClasses();
   const { students, updateStudent, refreshStudents } = useStudents();
   const { teachers } = useTeachers();
@@ -46,18 +43,11 @@ export function ClassManagement({ initialSearch = '', searchRequestId = 0 }: Cla
   const [selectedClassForStudents, setSelectedClassForStudents] = useState<Class | undefined>();
   const [editingClass, setEditingClass] = useState<Class | undefined>();
   const [duplicatingClass, setDuplicatingClass] = useState<Class | undefined>();
-  const [filter, setFilter] = useState<string>('');
-  const [showArchived, setShowArchived] = useState(false);
+  const [filter, setFilter] = useDirectoryFilter<string>('classes.filter', '');
+  const [showArchived, setShowArchived] = useDirectoryFilter<boolean>('classes.showArchived', false);
   const [openActionMenuId, setOpenActionMenuId] = useState<string | undefined>();
   const [archiveConfirmationClass, setArchiveConfirmationClass] = useState<Class | undefined>();
   const [isArchiveConfirmOpen, setIsArchiveConfirmOpen] = useState(false);
-
-  useEffect(() => {
-    if (searchRequestId > 0) {
-      setFilter(initialSearch);
-      setShowArchived(false);
-    }
-  }, [initialSearch, searchRequestId]);
 
   const canCreate = hasPermission(PERMISSIONS.CREATE_CLASS);
   const canEdit = hasPermission(PERMISSIONS.UPDATE_CLASS);

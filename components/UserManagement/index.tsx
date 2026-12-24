@@ -1,5 +1,7 @@
 'use client';
 
+import { useDirectoryFilter } from '@/components/academy/DirectoryState';
+
 import { useState, useEffect } from 'react';
 import { User, UserInvitation, UserRole } from '@/types';
 import { Modal } from '@/components/ui';
@@ -19,7 +21,7 @@ export function UserManagement() {
   const [isLoading, setIsLoading] = useState(true);
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | undefined>();
-  const [filter, setFilter] = useState<string>('');
+  const [filter, setFilter] = useDirectoryFilter<string>('users.filter', '');
   const [error, setError] = useState<string>('');
   const [notice, setNotice] = useState<string>('');
 

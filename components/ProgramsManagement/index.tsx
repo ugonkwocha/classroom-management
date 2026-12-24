@@ -1,5 +1,7 @@
 'use client';
 
+import { useDirectoryFilter } from '@/components/academy/DirectoryState';
+
 import { useState } from 'react';
 import { usePrograms } from '@/lib/hooks';
 import { useSeasons } from '@/lib/hooks/useSeasons';
@@ -21,7 +23,7 @@ export function ProgramsManagement() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingProgram, setEditingProgram] = useState<Program | undefined>();
   const [viewingProgram, setViewingProgram] = useState<Program | undefined>();
-  const [filter, setFilter] = useState<string>('');
+  const [filter, setFilter] = useDirectoryFilter<string>('programs.filter', '');
   const [isSaving, setIsSaving] = useState(false);
 
   const canCreate = hasPermission(PERMISSIONS.CREATE_PROGRAM);

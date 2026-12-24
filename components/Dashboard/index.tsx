@@ -20,6 +20,7 @@ import {
   FiUsers,
 } from 'react-icons/fi';
 import { useStudents, useClasses, usePrograms, useTeachers, useProgramLevelSettings } from '@/lib/hooks';
+import { PERMISSIONS } from '@/lib/permissions';
 import { useAuth } from '@/lib/hooks/useAuth';
 import { Modal } from '@/components/ui';
 import { calculateAge } from '@/lib/utils';
@@ -289,7 +290,7 @@ export function Dashboard({ onSelectStudent, onNavigate }: DashboardProps) {
   const { programs } = usePrograms();
   const { teachers } = useTeachers();
   const { settings } = useProgramLevelSettings();
-  const { user } = useAuth();
+  const { user, hasPermission } = useAuth();
   const [selectedProgram, setSelectedProgram] = useState<string>('');
   const [detailsModal, setDetailsModal] = useState<{ type: 'unassigned' | 'availability' | null; programFilter: string }>({
     type: null,
@@ -745,7 +746,7 @@ export function Dashboard({ onSelectStudent, onNavigate }: DashboardProps) {
             <DashboardButton icon={FiUsers} label="Assign Student" accent="purple" onClick={() => onNavigate?.('students')} />
             <DashboardButton icon={FiUserCheck} label="Add Tutor" accent="orange" onClick={() => onNavigate?.('teachers')} />
             <DashboardButton icon={FiLayers} label="Create Program" accent="red" onClick={() => onNavigate?.('programs')} />
-            <DashboardButton icon={FiDollarSign} label="Update Pricing" accent="blue" onClick={() => onNavigate?.('pricing')} />
+            {hasPermission(PERMISSIONS.MANAGE_PRICING) && <DashboardButton icon={FiDollarSign} label="Update Pricing" accent="blue" onClick={() => onNavigate?.('pricing')} />}
           </div>
         </SectionCard>
       </div>

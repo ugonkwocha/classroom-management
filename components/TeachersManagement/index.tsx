@@ -1,5 +1,7 @@
 'use client';
 
+import { useDirectoryFilter } from '@/components/academy/DirectoryState';
+
 import { useState, useMemo } from 'react';
 import { useTeachers, useCourses, useClasses, usePrograms } from '@/lib/hooks';
 import { useAuth } from '@/lib/hooks/useAuth';
@@ -23,7 +25,7 @@ export function TeachersManagement() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTeacher, setEditingTeacher] = useState<Teacher | undefined>();
   const [viewingTeacher, setViewingTeacher] = useState<Teacher | undefined>();
-  const [filter, setFilter] = useState<string>('');
+  const [filter, setFilter] = useDirectoryFilter<string>('teachers.filter', '');
   const [activeTab, setActiveTab] = useState<TabType>('all');
 
   const canCreate = hasPermission(PERMISSIONS.CREATE_TEACHER);

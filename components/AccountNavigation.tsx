@@ -18,6 +18,7 @@ export function ProfileMenu({ signOut }: { signOut: () => void }) {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error);
+      window.dispatchEvent(new Event('academyWorkspaceChanged'));
       localStorage.setItem('academyWorkspaceChanged', workspace);
       window.location.replace(data.home);
     } catch {
