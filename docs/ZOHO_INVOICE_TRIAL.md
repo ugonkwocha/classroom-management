@@ -13,7 +13,20 @@ Use the other business’s authorised **.com** login. Leave the academy login, i
 
    `ZohoInvoice.settings.READ,ZohoInvoice.invoices.READ`
 
-5. Enter the code in staging, tick the confirmation and choose **Start private test**. Wait for **Watching for payments** and verify the business name and last four digits of its ID. If the check fails, confirm the account and generate a new code before retrying.
+5. Enter the code in staging, tick the confirmation and choose **Start private test** once. Wait for **Watching for payments** and verify the business name and last four digits of its ID.
+
+## If Zoho declines the connection
+
+The form clears the client secret and one-time code after submission. Before a retry, correct the issue below, paste the secret again and generate a fresh code last. Never send either value to anyone.
+
+| Message | What to check |
+| --- | --- |
+| One-time code rejected | Copy the complete code shown after **Create**, from the same Self Client. Submit once during the selected validity period. |
+| Client ID or client secret rejected | Check the API Console domain is `api-console.zoho.com` and copy both values from the same **Client Secret** tab. Leave existing credentials intact. |
+| Permissions rejected | Use **Copy permissions** on staging and paste that text only into the **Scope** field in Zoho. |
+| Unexpected API domain, request format error or no usable token | Pause retries. Share just the text of the error banner so the integration can be checked. |
+
+Zoho documents the [Self Client code exchange](https://www.zoho.com/developer/oauth/self-client/authorization-code-flow.html) and [causes of client errors](https://help.zoho.com/portal/en/kb/accounts/faqs-troubleshooting/faqs/oauth/articles/invalid-client-or-invalid-client-secret).
 
 ## Test the next genuine payment
 

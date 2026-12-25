@@ -49,22 +49,54 @@ function parseId(key: string, value: unknown, context?: { source?: string }) {
     ? context?.source ?? value : value;
 }
 
+// Only report known error categories. Zoho can include credentials in other
+// response fields, so never return or log arbitrary provider messages.
+function grantError(reason: unknown, status: number): ZohoIssue {
+  switch (reason) {
+    case 'invalid_code':
+    case 'invalid_grant':
+      return new ZohoIssue('Zoho rejected the one-time code. It may be expired, already used or copied incorrectly. Generate a new code in the same Self Client and submit it once before it expires.');
+    case 'invalid_client':
+      return new ZohoIssue('Zoho did not recognise the Client ID. Check that the console is on api-console.zoho.com and copy the Client ID from the same Self Client that generated the code.');
+    case 'invalid_client_secret':
+      return new ZohoIssue('Zoho rejected the client secret. Copy the Client ID and Client Secret together from the same Self Client’s Client Secret tab.');
+    case 'invalid_scope':
+    case 'scope_mismatch':
+      return new ZohoIssue('Zoho rejected the permissions. Use Copy permissions below and paste both permissions into Scope before generating the code.');
+    case 'invalid_redirect_uri':
+      return new ZohoIssue('Zoho expected a redirect URL. Check that you selected Self Client in the API Console and generated the code there.');
+    case 'access_denied':
+      return new ZohoIssue('Zoho denied access. Check the selected account and any access restrictions before trying again.');
+    case 'invalid_request':
+    case 'unsupported_grant_type':
+      return new ZohoIssue('Zoho rejected the connection request format. Pause retries and report this message.');
+    default:
+      return new ZohoIssue('Zoho did not issue a usable access token (HTTP ' + status + '). Pause retries and report this message.');
+  }
+}
+
 async function request(url: string, options: RequestInit) {
   try {
     const response = await fetch(url, { ...options, cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10000) });
     if (response.status === 429) throw new ZohoIssue('Zoho has paused requests. Wait a few minutes before trying again.');
+    if (response.status >= 500) throw new ZohoIssue('Zoho is unavailable. Try again later.');
+    if (url === tokenURL) {
+      const grant = await response.json().catch(() => null);
+      if (!response.ok || grant?.error || !field(grant?.access_token, 2048)) {
+        throw grantError(grant?.error, response.status);
+      }
+      // Zoho documents both .com spellings. Never use the returned value as
+      // a request destination. All subsequent reads use the fixed Invoice API.
+      if (grant.api_domain != null && (typeof grant.api_domain !== 'string' ||
+          !/^https:\/\/(?:www\.zohoapis|api\.zoho)\.com\/?$/i.test(grant.api_domain))) {
+        throw new ZohoIssue('Zoho issued a token for an unexpected API domain. This trial supports the .com region only. No invoices were requested.');
+      }
+      return grant;
+    }
     if (response.status === 401 || response.status === 403) {
       throw new ZohoIssue('Zoho declined access. Check the .com account and read permissions, then reconnect.', true);
     }
-    if (response.status >= 500) throw new ZohoIssue('Zoho is unavailable. Try again later.');
     const body = JSON.parse(await response.text(), parseId);
-    if (url === tokenURL) {
-      if (!response.ok || body.error || !field(body.access_token, 2048) ||
-          (body.api_domain && body.api_domain !== 'https://www.zohoapis.com')) {
-        throw new ZohoIssue('Check the .com Self Client details and generate a fresh one-time code.');
-      }
-      return body;
-    }
     if (!response.ok || body.code !== 0) {
       throw new ZohoIssue('Zoho could not complete this read. Check the organisation ID and both read permissions.');
     }
@@ -131,9 +163,19 @@ export async function startTrial(input: Record<string, unknown>): Promise<Trial>
     throw new ZohoIssue('Enter and confirm the details of a different business. The academy account is excluded.');
   }
   const now = Date.now();
-  const grant = await request(tokenURL, { method: 'POST', body: new URLSearchParams({
-    grant_type: 'authorization_code', client_id: client, client_secret: secret, code,
-  }) });
+  if (new Set([client, secret, code]).size !== 3 || [client, secret, code].some(v => /[\s\u200B-\u200D\uFEFF]/.test(v))) {
+    throw new ZohoIssue('The Client ID, client secret and one-time code must be different. Check for spaces or line breaks inside the copied values.');
+  }
+  if (/^ZohoInvoice\./i.test(code) || code.startsWith('{') || code.startsWith('[')) {
+    throw new ZohoIssue('Paste only the one-time code displayed after you click Create in Zoho. The permission list belongs in Zoho’s Scope field.');
+  }
+  const grant = await request(tokenURL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+    body: new URLSearchParams({
+      grant_type: 'authorization_code', client_id: client, client_secret: secret, code,
+    }).toString(),
+  });
   const token = field(grant.access_token, 2048);
   if (grant.scope != null) {
     const scopes = new Set(field(grant.scope, 2048).split(/[,\s]+/).filter(Boolean));

@@ -26,6 +26,9 @@ module.exports = async function zohoSmoke({ admin, superPage: page, base, call }
   const fixture = async route => {
     const { action } = route.request().postDataJSON();
     actions.push(action);
+    if (actions.length === 1) return route.fulfill({ status: 422, json: {
+      error: 'Zoho rejected the one-time code. It may be expired, already used or copied incorrectly.',
+    } });
     const now = Date.now();
     const view = { organization: 'Demo Studio', ending: '4127', started: now - 5000, expiresAt: now + 3600000,
       checked: now, nextCheck: now + (action === 'sync' ? 60000 : 1000), rows: action === 'sync' ?
@@ -36,10 +39,20 @@ module.exports = async function zohoSmoke({ admin, superPage: page, base, call }
   await page.route(url, fixture);
   try {
     for (const [label, value] of [['Organisation name', 'Demo Studio'], ['Organisation ID', '554127'],
-      ['Client ID', 'demo-id'], ['Client secret', 'fictional'], ['One-time code', 'fictional']]) {
+      ['Client ID', 'demo-id'], ['Client secret', 'fictional-secret'], ['One-time code', 'fictional-code']]) {
       await page.getByLabel(label, { exact: true }).fill(value);
     }
     await page.getByRole('checkbox', { name: /authorised to test/ }).check();
+    await start.click();
+    const warning = page.getByRole('alert').filter({ hasText: 'Zoho rejected the one-time code' });
+    await warning.waitFor();
+    assert.match(await warning.innerText(), /cleared the client secret and one-time code/);
+    assert.equal(await page.getByLabel('Client secret', { exact: true }).inputValue(), '');
+    assert.equal(await page.getByLabel('One-time code', { exact: true }).inputValue(), '');
+    assert.equal(await page.getByLabel('Client ID', { exact: true }).inputValue(), 'demo-id');
+    await capture('zoho-retry');
+    await page.getByLabel('Client secret', { exact: true }).fill('fictional-secret');
+    await page.getByLabel('One-time code', { exact: true }).fill('fictional-retry');
     await start.click();
     await page.getByText('Watching for payments').waitFor();
     await page.getByText('TEST-02').waitFor();
@@ -49,7 +62,7 @@ module.exports = async function zohoSmoke({ admin, superPage: page, base, call }
     await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
     await start.waitFor();
     assert.equal(await page.getByText('TEST-02').count(), 0);
-    assert.deepEqual(actions, ['connect', 'sync', 'disconnect']);
+    assert.deepEqual(actions, ['connect', 'connect', 'sync', 'disconnect']);
   } finally {
     await page.unroute(url, fixture);
     await page.setViewportSize({ width: 390, height: 844 });

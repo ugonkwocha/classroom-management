@@ -17,6 +17,7 @@ export default function ZohoTest() {
   const [view, setView] = useState<TrialView | null>();
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  const [retry, setRetry] = useState(false);
   const [copied, setCopied] = useState('');
   const [now, setNow] = useState(Date.now);
   const pending = useRef(false);
@@ -41,6 +42,7 @@ export default function ZohoTest() {
     } catch {
       setError('Unable to reach staging. Reload the test to check the connection.');
     } finally {
+      setRetry(action === 'connect');
       pending.current = false;
       setBusy('');
       setNow(Date.now());
@@ -83,7 +85,10 @@ export default function ZohoTest() {
       <h2 className="flex items-center gap-2 text-lg font-bold"><FiLock /> Private Zoho test</h2>
       <p className="mt-1 leading-6 text-blue-100">Read-only · Only this signed-in session can see the results. Nothing enters the shared queue or changes in Zoho.</p>
     </div>
-    {error && <p role="alert" className="rounded-xl bg-amber-50 p-4 text-amber-950">{error}</p>}
+    {error && <div role="alert" className="space-y-2 rounded-xl bg-amber-50 p-4 text-amber-950">
+      <p className="font-semibold">{error}</p>
+      {retry && !view && <p>For privacy, the form cleared the client secret and one-time code. If you retry, paste the secret again first, then generate a new code. Never share either value in chat.</p>}
+    </div>}
     {view === undefined ? <p role="status">{error ? 'Refresh this page to retry.' : 'Checking your private session…'}</p> :
       !view ? <form className={panel} onSubmit={connect} method="post" autoComplete="off">
         <h3 className="text-lg font-bold">Connect another business for up to one hour</h3>
@@ -102,7 +107,7 @@ export default function ZohoTest() {
             <Field title="Client secret" name="clientSecret" secret />
           </div>
           <h4 className="font-semibold">3. Generate the code last</h4>
-          <p className={muted}>In Generate Code, use exactly these two read permissions. Enter “Private invoice test” as the description. If prompted, choose the same organisation.</p>
+          <p className={muted}>In Generate Code, paste these permissions into Scope. Enter “Private invoice test” as the description. If prompted, choose the same organisation. Click Create, then paste only the generated code below. Submit once before it expires.</p>
           <div className="flex flex-wrap items-center gap-2 rounded-lg bg-blue-50 p-3 text-blue-900">
             <code className="min-w-0 select-all break-all">{scopes}</code>
             <button type="button" className={external} onClick={async () => {

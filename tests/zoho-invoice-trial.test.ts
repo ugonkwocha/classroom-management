@@ -45,7 +45,11 @@ describe('Private Zoho staging test', () => {
       'https://www.zohoapis.com/invoice/v3/organizations/475077',
       'https://www.zohoapis.com/invoice/v3/invoices?filter_by=Status.Paid&per_page=200&page=1',
     ]);
-    expect(stub.mock.calls[0][1].body.get('grant_type')).toBe('authorization_code');
+    const post = stub.mock.calls[0][1];
+    expect(post.headers['Content-Type']).toBe('application/x-www-form-urlencoded');
+    expect(Object.fromEntries(new URLSearchParams(post.body))).toEqual({
+      grant_type: 'authorization_code', client_id: input.clientId, client_secret: input.clientSecret, code: input.code,
+    });
     for (const [, options] of stub.mock.calls.slice(1)) {
       expect(options).toMatchObject({ method: 'GET', redirect: 'error', cache: 'no-store',
         headers: { 'X-com-zoho-invoice-organizationid': '475077', Authorization: 'Zoho-oauthtoken private-access' } });
@@ -75,9 +79,45 @@ describe('Private Zoho staging test', () => {
     for (const change of [{ api_domain: 'https://example.invalid' }, { scope: 'ZohoInvoice.invoices.ALL' },
       { error: 'private-code' }]) {
       returns({ ...grant, ...change });
-      await expect(startTrial(input)).rejects.toThrow(/read permissions|fresh one-time code/);
+      await expect(startTrial(input)).rejects.toThrow(/read permissions|unexpected API domain|usable access token/);
     }
     expect(stub).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([
+    ['invalid_code', 200, 'rejected the one-time code'],
+    ['invalid_client_secret', 401, 'rejected the client secret'],
+    ['invalid_client', 400, 'recognise the Client ID'],
+    ['invalid_scope', 200, 'rejected the permissions'],
+    ['invalid_redirect_uri', 400, 'expected a redirect URL'],
+    ['access_denied', 403, 'denied access'],
+    ['invalid_request', 400, 'request format'],
+    ['private-error', 200, 'usable access token'],
+  ] as const)('explains %s without disclosing the OAuth response or reading invoices', async (error, status, explanation) => {
+    stub.mockResolvedValueOnce(Response.json({ error, error_description: input.clientSecret, code: input.code }, { status }));
+    const response = await POST(request('grant-' + error, input));
+    expect(response.status).toBe(422);
+    const message = await response.text();
+    expect(message).toContain(explanation);
+    expect(message).not.toContain('private-');
+    expect(stub).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects duplicate values, pasted scopes and embedded whitespace without consuming a code', async () => {
+    for (const code of [input.clientId, input.clientSecret, 'ZohoInvoice.invoices.READ', 'code\nmore', 'a\u200Bb']) {
+      await expect(startTrial({ ...input, code })).rejects.toThrow('one-time code');
+    }
+    expect(stub).not.toHaveBeenCalled();
+  });
+
+  it.each(['https://api.zoho.com', 'https://www.zohoapis.com/'])('accepts %s but keeps invoice reads on the fixed host', async domain => {
+    returns({ ...grant, api_domain: domain });
+    returns({ code: 0, organization: org });
+    returns(page([]));
+    const session = await startTrial({ ...input, clientSecret: '  secret+test&chars=123  ' });
+    expect(new URLSearchParams(stub.mock.calls[0][1].body).get('client_secret')).toBe('secret+test&chars=123');
+    expect(stub.mock.calls.slice(1).every(([url]) => new URL(url).hostname === 'www.zohoapis.com')).toBe(true);
+    expect(session.view.rows).toEqual([]);
   });
 
   it('excludes all previous paid pages, deduplicates and finds an older newly paid invoice', async () => {
