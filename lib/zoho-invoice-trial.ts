@@ -1,4 +1,6 @@
 // Only the server imports this module at runtime. No Zoho URLs come from user input.
+import { randomUUID } from 'node:crypto';
+
 const api = 'https://www.zohoapis.com/invoice/v3';
 const tokenURL = 'https://accounts.zoho.com/oauth/v2/token';
 const pageSize = 200;
@@ -15,18 +17,25 @@ export type PaidRow = {
   total: number;
   paymentDate: string | null;
 };
-export type TrialView = {
+type Business = {
   organization: string;
   ending: string;
   expiresAt: number;
+};
+export type ConfirmationView = Business & { stage: 'confirm'; confirmation: string };
+export type TrialView = Business & {
+  stage: 'watching';
   started: number;
   checked: number;
   nextCheck: number;
   rows: PaidRow[];
 };
-export type Trial = {
+type Connection = {
   token: string;
   organizationId: string;
+};
+export type PendingTrial = Connection & { view: ConfirmationView };
+export type Trial = Connection & {
   baseline: Set<string>;
   view: TrialView;
 };
@@ -153,13 +162,13 @@ async function scan(token: string, org: string, baseline?: Set<string>) {
   throw new ZohoIssue('This account has too many paid invoices for the staging trial. No partial list was used.');
 }
 
-export async function startTrial(input: Record<string, unknown>): Promise<Trial> {
+export async function verifyOrganization(input: Record<string, unknown>): Promise<PendingTrial> {
   const org = digits(field(input.organizationId, 30));
-  const name = field(input.organizationName);
   const client = field(input.clientId, 256);
   const secret = field(input.clientSecret, 512);
   const code = field(input.code, 1024);
-  if (!org || !name || !client || !secret || !code || input.confirmed !== true || academy(name)) {
+  if (!org) throw new ZohoIssue('Enter the numeric Organisation ID from Manage Organizations in Zoho Invoice.');
+  if (!client || !secret || !code || input.confirmed !== true || academy(field(input.organizationName))) {
     throw new ZohoIssue('Enter and confirm the details of a different business. The academy account is excluded.');
   }
   const now = Date.now();
@@ -186,15 +195,34 @@ export async function startTrial(input: Record<string, unknown>): Promise<Trial>
   const lifetime = Math.min(3600, Number(grant.expires_in ?? 3600));
   if (!Number.isFinite(lifetime) || lifetime <= 0) throw new ZohoIssue('Zoho did not provide a valid session duration.');
   const { organization } = await read('/organizations/' + org, token, org);
+  const returnedId = digits(organization?.organization_id);
   const actual = field(organization?.name);
-  if (digits(organization?.organization_id) !== org || organization.is_org_active === false ||
-      actual.toLowerCase() !== name.toLowerCase() || [actual, field(organization.email), field(organization.website)].some(academy)) {
-    throw new ZohoIssue('Organisation check failed. Check the exact business name and ID. No invoices were requested.');
+  const stop = (reason: string) => new ZohoIssue(reason + ' No invoices were requested.');
+  if (!returnedId) throw stop('Zoho did not return a usable organisation ID. Pause retries and report this message.');
+  if (returnedId !== org) throw stop('Zoho returned a different organisation ID. Check the business selected in Zoho Invoice and the API Console.');
+  if (!actual) throw stop('Zoho did not return an organisation name. Pause retries and report this message.');
+  if ([false, 'false', 0, '0'].includes(organization.is_org_active)) {
+    throw stop('Zoho marked this organisation as inactive. Select an active business in Zoho Invoice.');
+  }
+  if (academy(actual)) throw stop('The business name returned by Zoho identifies the academy. Choose a different business.');
+  if (academy(field(organization.email, 512))) throw stop('The organisation’s contact email in Zoho matches the academy. This test excludes that profile.');
+  if (academy(field(organization.website, 2048))) throw stop('The organisation’s website in Zoho matches the academy. This test excludes that profile.');
+  return { token, organizationId: org, view: {
+    stage: 'confirm', confirmation: randomUUID(), organization: actual, ending: org.slice(-4), expiresAt: now + lifetime * 1000,
+  } };
+}
+
+// Bind confirmation to this exact lookup. A stale tab cannot confirm a different
+// business, and no invoice request is made during the organisation lookup.
+export async function startTrial(pending: PendingTrial, confirmation: unknown): Promise<Trial> {
+  const { token, organizationId: org, view } = pending;
+  if (!confirmation || confirmation !== view.confirmation || view.expiresAt <= Date.now()) {
+    throw new ZohoIssue('This confirmation has changed or expired. Reload and check the organisation again.');
   }
   const { ids, pages } = await scan(token, org);
   const started = Date.now();
   return { token, organizationId: org, baseline: ids, view: {
-    organization: actual, ending: org.slice(-4), expiresAt: now + lifetime * 1000, started,
+    stage: 'watching', organization: view.organization, ending: view.ending, expiresAt: view.expiresAt, started,
     checked: started, nextCheck: started + interval(pages), rows: [],
   } };
 }

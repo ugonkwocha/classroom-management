@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { FiLock, FiRefreshCw } from 'react-icons/fi';
 import { actionStyle, inputStyle } from '@/components/OperationalWorkspace';
 import { fetchWithAuth } from '@/lib/fetch-with-auth';
-import type { TrialView } from '@/lib/zoho-invoice-trial';
+import type { ConfirmationView, TrialView } from '@/lib/zoho-invoice-trial';
 
 const endpoint = '/api/portal/admissions/zoho';
 const scopes = 'ZohoInvoice.settings.READ,ZohoInvoice.invoices.READ';
@@ -14,7 +14,7 @@ const panel = 'space-y-4 rounded-2xl border border-slate-200 bg-white p-4 sm:p-6
 const external = 'font-semibold text-blue-700 underline';
 
 export default function ZohoTest() {
-  const [view, setView] = useState<TrialView | null>();
+  const [view, setView] = useState<TrialView | ConfirmationView | null>();
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(false);
@@ -23,7 +23,7 @@ export default function ZohoTest() {
   const pending = useRef(false);
   const panelRef = useRef<HTMLElement>(null);
 
-  const run = useCallback(async (action: 'status' | 'connect' | 'sync' | 'disconnect', fields = {}) => {
+  const run = useCallback(async (action: 'status' | 'connect' | 'confirm' | 'sync' | 'disconnect', fields = {}) => {
     if (pending.current) return;
     pending.current = true;
     setBusy(action);
@@ -46,7 +46,7 @@ export default function ZohoTest() {
       pending.current = false;
       setBusy('');
       setNow(Date.now());
-      if (action === 'connect' || action === 'disconnect') {
+      if (action === 'connect' || action === 'confirm' || action === 'disconnect') {
         setCopied('');
         requestAnimationFrame(() => panelRef.current?.scrollIntoView({ block: 'start' }));
       }
@@ -62,7 +62,7 @@ export default function ZohoTest() {
       if (stamp >= view.expiresAt) {
         setView(null);
         setError('This private session has ended. Use a new code to start another test.');
-      } else if (stamp >= view.nextCheck && !document.hidden && !error) {
+      } else if (view.stage === 'watching' && stamp >= view.nextCheck && !document.hidden && !error) {
         void run('sync');
       }
     };
@@ -92,14 +92,11 @@ export default function ZohoTest() {
     {view === undefined ? <p role="status">{error ? 'Refresh this page to retry.' : 'Checking your private session…'}</p> :
       !view ? <form className={panel} onSubmit={connect} method="post" autoComplete="off">
         <h3 className="text-lg font-bold">Connect another business for up to one hour</h3>
-        <p className={muted}>Use your other business’s .com login. The test reads paid invoice IDs to exclude earlier payments. Wait for “Watching for payments” before recording the next payment in Zoho.</p>
+        <p className={muted}>Use your other business’s .com login. You’ll see the name Zoho returns for the ID you enter. No invoices are requested until you confirm the business.</p>
         <fieldset disabled={!!busy} className="min-w-0 space-y-4">
           <legend className="mb-2 font-semibold">1. Identify the organisation</legend>
-          <p className={muted}>In Zoho Invoice, open the organisation menu and choose Manage Organisations. Copy the exact name and ID.</p>
-          <div className="grid gap-4 md:grid-cols-2">
-            <Field title="Organisation name" name="organizationName" />
-            <Field title="Organisation ID" name="organizationId" />
-          </div>
+          <p className={muted}>In Zoho Invoice, open the organisation menu and choose Manage Organizations. Copy the numeric ID for your other business.</p>
+          <div className="max-w-sm"><Field title="Organisation ID" name="organizationId" /></div>
           <h4 className="font-semibold">2. Set up a Self Client</h4>
           <p className={muted}>Open the <a className={external} href="https://api-console.zoho.com/" target="_blank" rel="noopener noreferrer">Zoho API Console</a> with that login. Choose Self Client and open Client Secret. Enter the two values here only. Never enter your Zoho password.</p>
           <div className="grid gap-4 md:grid-cols-2">
@@ -120,9 +117,23 @@ export default function ZohoTest() {
           <p className={muted}>The server exchanges the code once. It keeps only the temporary access token, prior paid IDs and new invoice summaries in memory. It discards the client secret and refresh token. Disconnect to clear the session.</p>
           <label className="flex items-start gap-2"><input type="checkbox" name="confirmed" required className="mt-0.5 h-4 w-4 shrink-0" />
             I’m authorised to test this business’s invoices. I selected a separate business and excluded the academy account.</label>
-          <button type="submit" className={actionStyle}>{busy === 'connect' ? 'Checking organisation and paid invoices…' : 'Start private test'}</button>
+          <button type="submit" className={actionStyle}>{busy === 'connect' ? 'Checking organisation…' : 'Check organisation'}</button>
         </fieldset>
-      </form> : <div className={panel}>
+      </form> : view.stage === 'confirm' ? <div className={panel}>
+        <h3 className="text-lg font-bold">Is this the business you want to test?</h3>
+        <div className="space-y-1 rounded-xl bg-slate-50 p-4">
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Zoho Invoice organisation</p>
+          <p className="break-words text-xl font-bold">{view.organization}</p>
+          <p className={muted}>ID ending in {view.ending} · Matches the ID you entered</p>
+        </div>
+        <p className={muted}>Check this name against your other business in Zoho. Starting the test reads the paid invoice list and excludes earlier payments. Wait for “Watching for payments” before testing a new payment.</p>
+        <div className="flex flex-wrap gap-3">
+          <button type="button" className={actionStyle} disabled={!!busy} onClick={() => run('confirm', { confirmation: view.confirmation })}>
+            {busy === 'confirm' ? 'Checking paid invoices…' : 'Confirm and start private test'}
+          </button>
+          <button type="button" className="rounded-lg border border-slate-300 px-3 py-2 font-semibold" disabled={!!busy} onClick={() => run('disconnect')}>Cancel connection</button>
+        </div>
+      </div> : <div className={panel}>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div><h3 className="break-words text-lg font-bold">{view.organization}</h3>
             <p className={muted}>Organisation ending {view.ending} · Session ends at {time(view.expiresAt)}</p></div>

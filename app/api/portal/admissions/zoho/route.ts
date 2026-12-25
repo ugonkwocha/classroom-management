@@ -3,14 +3,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { AUTH_COOKIE_NAME, getActiveSessionUser } from '@/lib/auth';
 import { reviewEnabled } from '@/lib/admissions-review-environment';
 import { rateLimit } from '@/lib/rate-limit';
-import { startTrial, syncTrial, ZohoIssue, type Trial } from '@/lib/zoho-invoice-trial';
+import { startTrial, syncTrial, verifyOrganization, ZohoIssue, type PendingTrial, type Trial } from '@/lib/zoho-invoice-trial';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 // Temporary staging sessions only. Never persist client secrets, codes, refresh
 // tokens or invoice data. A restart or a new login requires a new connection.
-type Slot = { trial?: Trial; busy: boolean; retryAt: number; timer?: NodeJS.Timeout };
+type Slot = { trial?: PendingTrial | Trial; busy: boolean; retryAt: number; timer?: NodeJS.Timeout };
 const sessions = new Map<string, Slot>();
 function remove(key: string, slot: Slot) {
   if (sessions.get(key) !== slot) return;
@@ -48,13 +48,15 @@ async function run(request: NextRequest) {
     return reply({ view: null });
   }
   const connect = data?.action === 'connect';
-  if (!connect && data?.action !== 'sync') return reply({ error: 'Invalid request.' }, 400);
+  const confirm = data?.action === 'confirm';
+  if (!connect && !confirm && data?.action !== 'sync') return reply({ error: 'Invalid request.' }, 400);
   const limited = rateLimit(request, { keyPrefix: 'zoho-trial:' + data.action + ':' + actor.userId,
     limit: connect ? 5 : 8, windowMs: 60000 });
   if (limited) return limited;
   if (slot?.busy || (connect && slot)) return reply({ error: 'Another tab is connected or checking. Reload this tab.' }, 409);
   if (!connect && !slot) return reply({ view: null, error: 'This test session ended. Connect again.' }, 410);
-  if (slot?.trial && (slot.retryAt > Date.now() || slot.trial.view.checked + 15000 > Date.now())) {
+  if (slot?.trial && (slot.retryAt > Date.now() ||
+      (slot.trial.view.stage === 'watching' && !confirm && slot.trial.view.checked + 15000 > Date.now()))) {
     return reply({ error: 'Wait before checking Zoho again.' }, 429);
   }
   slot ??= { busy: false, retryAt: 0 };
@@ -62,11 +64,17 @@ async function run(request: NextRequest) {
   sessions.set(key, slot);
   try {
     if (connect) {
-      slot.trial = await startTrial(data);
+      slot.trial = await verifyOrganization(data);
       slot.trial.view.expiresAt = Math.min(slot.trial.view.expiresAt, actor.exp * 1000);
       slot.timer = setTimeout(() => remove(key, slot), Math.max(0, slot.trial.view.expiresAt - Date.now()));
       slot.timer.unref();
+    } else if (confirm) {
+      if ('baseline' in slot.trial || data.confirmation !== slot.trial.view.confirmation) {
+        return reply({ error: 'This confirmation has changed. Reload and verify the business again.' }, 409);
+      }
+      slot.trial = await startTrial(slot.trial, data.confirmation);
     } else {
+      if (!('baseline' in slot.trial)) return reply({ error: 'Confirm the business before checking invoices.' }, 409);
       slot.trial.view = await syncTrial(slot.trial);
     }
     if (sessions.get(key) !== slot || slot.trial.view.expiresAt <= Date.now()) {

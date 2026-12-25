@@ -6,14 +6,15 @@ Use the other business’s authorised **.com** login. Leave the academy login, i
 
 ## Connect once for a test session
 
-1. In [Zoho Invoice](https://invoice.zoho.com/), open the organisation menu and select **Manage Organizations**. Enter the [organisation name and ID](https://www.zoho.com/invoice/api/v3/introduction/) on the private staging screen. Confirm you have selected the correct business.
+1. In [Zoho Invoice](https://invoice.zoho.com/), open the organisation menu and select **Manage Organizations**. Copy the other business’s numeric [organisation ID](https://www.zoho.com/invoice/api/v3/introduction/) into staging. Zoho supplies the business name.
 2. In the same Zoho profile, open the [Zoho API Console](https://api-console.zoho.com/). Select **Self Client**. If you need to create one, follow [Zoho’s Self Client instructions](https://www.zoho.com/developer/oauth/self-client/overview.html). Leave existing app credentials and integrations intact.
 3. From the **Client Secret** tab, enter the client ID and secret directly into the staging form. Never post a password, client secret, code or token in chat, a screenshot or a support ticket.
 4. Use **Copy permissions** in staging. In Zoho, choose **Generate Code**, paste the two permissions below, add a description such as “Private invoice test” and select the same business if prompted. [Zoho’s code normally expires after three minutes](https://www.zoho.com/developer/oauth/self-client/authorization-code-flow.html), so generate it last.
 
    `ZohoInvoice.settings.READ,ZohoInvoice.invoices.READ`
 
-5. Enter the code in staging, tick the confirmation and choose **Start private test** once. Wait for **Watching for payments** and verify the business name and last four digits of its ID.
+5. Enter the code in staging, tick the confirmation and choose **Check organisation**. The CMS checks that exact ID and displays the business name from Zoho and the last four digits of its ID. No invoices are requested yet.
+6. If the details match the intended business, choose **Confirm and start private test**. Otherwise choose **Cancel connection**. Wait for **Watching for payments** before testing a payment.
 
 ## If Zoho declines the connection
 
@@ -24,6 +25,9 @@ The form clears the client secret and one-time code after submission. Before a r
 | One-time code rejected | Copy the complete code shown after **Create**, from the same Self Client. Submit once during the selected validity period. |
 | Client ID or client secret rejected | Check the API Console domain is `api-console.zoho.com` and copy both values from the same **Client Secret** tab. Leave existing credentials intact. |
 | Permissions rejected | Use **Copy permissions** on staging and paste that text only into the **Scope** field in Zoho. |
+| Organisation ID mismatch | Check the numeric ID in Manage Organizations and the business selected in the API Console. |
+| Profile matches the academy | The organisation’s registered name, contact email and website are checked independently of your sign-in address. Leave the organisation’s settings unchanged and use a separate profile. |
+| Missing organisation details or inactive organisation | Pause retries. Share only the warning text. |
 | Unexpected API domain, request format error or no usable token | Pause retries. Share just the text of the error banner so the integration can be checked. |
 
 Zoho documents the [Self Client code exchange](https://www.zoho.com/developer/oauth/self-client/authorization-code-flow.html) and [causes of client errors](https://help.zoho.com/portal/en/kb/accounts/faqs-troubleshooting/faqs/oauth/articles/invalid-client-or-invalid-client-secret).
@@ -43,7 +47,7 @@ Keep the private tab visible. When the business next receives payment, follow it
 
 ## Boundaries of this release
 
-- The server verifies the supplied [organisation](https://www.zoho.com/invoice/api/v3/organizations/) and requests [paid invoices](https://www.zoho.com/invoice/api/v3/invoices/) for that ID only. It checks the ID and name, rejects recognised academy identifiers, and never automatically selects the default account.
+- The server verifies the supplied [organisation](https://www.zoho.com/invoice/api/v3/organizations/) and only requests [paid invoices](https://www.zoho.com/invoice/api/v3/invoices/) for that ID after you confirm. Confirmation applies only to this lookup and login. It rejects recognised academy identifiers and never automatically selects a default account.
 - Each check reads the paid list, including historical invoice summaries. The first scan keeps only paid IDs for comparison. Subsequent results require a new ID, paid status, positive total and zero balance. Paid invoices that cease to qualify disappear on refresh. The test requests up to ten pages of 200 records per check and stops if it cannot read the full list.
 - Refresh runs every 60 to 150 seconds while the tab is visible. Returning to the screen during the same session checks for newly paid invoices. It does not run a background worker or install a webhook.
 - The session lasts up to one hour, subject to CMS sign-in expiry or a server restart. The server holds the access token, comparison IDs and current results in process memory. It discards the client secret, grant code and refresh token after setup. It does not store credentials or invoices in the CMS database. Use **Disconnect** before leaving a shared device. Each new connection starts a fresh comparison.

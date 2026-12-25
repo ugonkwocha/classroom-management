@@ -13,8 +13,9 @@ module.exports = async function zohoSmoke({ admin, superPage: page, base, call }
   await admin.goto(base + '/?tab=dashboard');
   await page.goto(base + '/admissions');
   await page.getByRole('link', { name: /Zoho test/ }).click();
-  const start = page.getByRole('button', { name: 'Start private test' });
+  const start = page.getByRole('button', { name: 'Check organisation', exact: true });
   await start.waitFor();
+  assert.equal(await page.getByLabel('Organisation name', { exact: true }).count(), 0);
   const capture = async name => {
     assert.equal(await page.evaluate(() => document.body.scrollWidth <= innerWidth), true);
     if (process.env.REVIEW_SCREENSHOTS === '1') await page.screenshot({
@@ -24,13 +25,16 @@ module.exports = async function zohoSmoke({ admin, superPage: page, base, call }
   await capture('zoho-mobile');
   const actions = [];
   const fixture = async route => {
-    const { action } = route.request().postDataJSON();
+    const { action, confirmation } = route.request().postDataJSON();
     actions.push(action);
     if (actions.length === 1) return route.fulfill({ status: 422, json: {
       error: 'Zoho rejected the one-time code. It may be expired, already used or copied incorrectly.',
     } });
     const now = Date.now();
-    const view = { organization: 'Demo Studio', ending: '4127', started: now - 5000, expiresAt: now + 3600000,
+    if (action === 'connect') return route.fulfill({ json: { view: { stage: 'confirm', organization: 'Demo Studio Ltd.',
+      ending: '4127', confirmation: 'sample-lookup', expiresAt: now + 3600000 } } });
+    if (action === 'confirm') assert.equal(confirmation, 'sample-lookup');
+    const view = { stage: 'watching', organization: 'Demo Studio Ltd.', ending: '4127', started: now - 5000, expiresAt: now + 3600000,
       checked: now, nextCheck: now + (action === 'sync' ? 60000 : 1000), rows: action === 'sync' ?
         [{ id: '310', number: 'TEST-02', payer: 'Demo payer', currency: 'CAD', total: 450, paymentDate: '2026-12-01' }] : [] };
     await route.fulfill({ json: { view: action === 'disconnect' ? null : view } });
@@ -38,7 +42,7 @@ module.exports = async function zohoSmoke({ admin, superPage: page, base, call }
   const url = base + '/api/' + path;
   await page.route(url, fixture);
   try {
-    for (const [label, value] of [['Organisation name', 'Demo Studio'], ['Organisation ID', '554127'],
+    for (const [label, value] of [['Organisation ID', '554127'],
       ['Client ID', 'demo-id'], ['Client secret', 'fictional-secret'], ['One-time code', 'fictional-code']]) {
       await page.getByLabel(label, { exact: true }).fill(value);
     }
@@ -54,6 +58,12 @@ module.exports = async function zohoSmoke({ admin, superPage: page, base, call }
     await page.getByLabel('Client secret', { exact: true }).fill('fictional-secret');
     await page.getByLabel('One-time code', { exact: true }).fill('fictional-retry');
     await start.click();
+    await page.getByText('Demo Studio Ltd.', { exact: true }).waitFor();
+    await page.getByText(/ID ending in 4127/).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Check now' }).count(), 0);
+    assert.deepEqual(actions, ['connect', 'connect']);
+    await capture('zoho-confirm');
+    await page.getByRole('button', { name: 'Confirm and start private test' }).click();
     await page.getByText('Watching for payments').waitFor();
     await page.getByText('TEST-02').waitFor();
     await capture('zoho-result-mobile');
@@ -62,7 +72,7 @@ module.exports = async function zohoSmoke({ admin, superPage: page, base, call }
     await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
     await start.waitFor();
     assert.equal(await page.getByText('TEST-02').count(), 0);
-    assert.deepEqual(actions, ['connect', 'connect', 'sync', 'disconnect']);
+    assert.deepEqual(actions, ['connect', 'connect', 'confirm', 'sync', 'disconnect']);
   } finally {
     await page.unroute(url, fixture);
     await page.setViewportSize({ width: 390, height: 844 });
