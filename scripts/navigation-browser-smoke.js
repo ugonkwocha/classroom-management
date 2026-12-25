@@ -18,6 +18,17 @@ module.exports = async function navigationSmoke(page, base, superAdmin) {
   await page.goto(dashboard);
   await selected('Dashboard');
   await page.waitForLoadState('networkidle');
+  // Staff who click only the chevron must see the workspace in the list.
+  const admissions = toggle('Admissions');
+  await admissions.locator('svg').last().click();
+  assert.equal(page.url(), dashboard);
+  if (process.env.REVIEW_SCREENSHOTS === '1' && !superAdmin) {
+    await nav.screenshot({ path: 'tmp/admissions-qa/dropdown.png', animations: 'disabled' });
+  }
+  assert.equal(await link('Admissions workspace').isVisible(), true, 'Workspace visible after opening the arrow');
+  assert.equal(await link('Admissions').count(), 0);
+  await admissions.click();
+  assert.equal(await link('Admissions workspace').isVisible(), false);
   const pending = [];
   const observe = request => pending.push(request.method() + ' ' + new URL(request.url()).pathname);
   page.on('request', observe);
@@ -36,7 +47,7 @@ module.exports = async function navigationSmoke(page, base, superAdmin) {
   assert.equal(await page.getByRole('button', { name: 'Update Pricing' }).count(), Number(superAdmin));
   const groups = [
     ['People', ['Students', 'Families', 'Tutors']],
-    ['Admissions submenu', ['Confirmed Registrations', 'Enrollments']],
+    ['Admissions', ['Admissions workspace', 'Confirmed Registrations', 'Enrollments']],
     ['Group classes', ['Programs', 'Classes']],
     ['Learning', ['Courses', 'Program Levels']],
     ['Communications', ['Email Templates', 'Email Logs']],
@@ -67,7 +78,7 @@ module.exports = async function navigationSmoke(page, base, superAdmin) {
     await page.waitForURL(dashboard);
     await selected('Dashboard');
   }
-  for (const [route, name] of [['/admissions', 'Admissions'], ['/supervision', 'Group supervision']]) {
+  for (const [route, name] of [['/admissions', 'Admissions workspace'], ['/supervision', 'Group supervision']]) {
     await page.goto(base + route);
     await selected(name);
     await link('Dashboard').click();
@@ -105,16 +116,17 @@ module.exports = async function navigationSmoke(page, base, superAdmin) {
   await page.getByRole('heading', { name: 'Verified demo 390', exact: true }).waitFor();
   await page.goBack();
   await filtered();
-  await link('Admissions').click();
-  await selected('Admissions');
+  await toggle('Admissions').click();
+  await link('Admissions workspace').click();
+  await selected('Admissions workspace');
   await link('Group supervision').click();
   await selected('Group supervision');
   await page.goBack();
-  await selected('Admissions');
+  await selected('Admissions workspace');
   await page.goBack();
   await filtered();
   await page.goForward();
-  await selected('Admissions');
+  await selected('Admissions workspace');
   console.log('PASS  Student bookmark, filtered family reload, record history and cross-workspace Back/Forward');
 
   for (const width of [320, 390, 768, 1023, 1024, 1280]) {

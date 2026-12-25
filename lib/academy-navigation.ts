@@ -15,11 +15,11 @@ const workspace = <T extends string>(id: T, label: string, permission: Permissio
 // Order, breadcrumbs, bookmarks and visibility share this catalogue. API checks still run on the server.
 const catalogue = [
   { section: 'Daily work', icon: FiGrid, link: tab('dashboard', 'Dashboard', P.VIEW_DASHBOARD) },
-  { section: 'Daily work', icon: FiUserPlus, link: workspace('admissions', 'Admissions', P.MANAGE_ADMISSIONS),
-    children: [
-      tab('confirmed-registrations', 'Confirmed Registrations', P.READ_CONFIRMED_REGISTRATIONS),
-      tab('enrollments', 'Enrollments', P.READ_ENROLLMENTS),
-    ] },
+  { section: 'Daily work', icon: FiUserPlus, label: 'Admissions', children: [
+    workspace('admissions', 'Admissions workspace', P.MANAGE_ADMISSIONS),
+    tab('confirmed-registrations', 'Confirmed Registrations', P.READ_CONFIRMED_REGISTRATIONS),
+    tab('enrollments', 'Enrollments', P.READ_ENROLLMENTS),
+  ] },
   { section: 'Daily work', icon: FiUsers, label: 'People', children: [
     tab('students', 'Students', P.READ_STUDENTS),
     tab('families', 'Families', P.READ_FAMILIES),

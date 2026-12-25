@@ -59,10 +59,18 @@ module.exports = async function roleSmoke(browser, db, base, admin) {
     const navigation = page.getByRole('navigation', { name: 'Main navigation' });
     const menu = page.getByRole('button', { name: 'Open navigation' });
     for (const [name, route, heading] of [
-      ['Admissions', '/admissions', 'Find a family'],
+      ['Admissions workspace', '/admissions', 'Find a family'],
       ['Group supervision', '/supervision', /^Current group classes/],
     ]) {
       if (width < 1024) await menu.click();
+      if (route === '/admissions') {
+        const admissions = navigation.getByRole('button', { name: 'Admissions', exact: true });
+        if (await admissions.getAttribute('aria-expanded') === 'true') await admissions.click();
+        const previous = page.url();
+        await admissions.locator('svg').last().click();
+        assert.equal(page.url(), previous);
+        assert.equal(await admissions.getAttribute('aria-expanded'), 'true');
+      }
       const link = navigation.getByRole('link', { name, exact: true });
       assert.equal(await link.getAttribute('href'), route);
       await link.click();
@@ -73,6 +81,9 @@ module.exports = async function roleSmoke(browser, db, base, admin) {
         await menu.click();
       }
       assert.equal(await navigation.getByRole('link', { name, exact: true }).getAttribute('aria-current'), 'page');
+      if (route === '/admissions' && process.env.REVIEW_SCREENSHOTS === '1' && page === admin) {
+        await navigation.screenshot({ path: 'tmp/admissions-qa/sidebar-' + width + '.png', animations: 'disabled' });
+      }
       await navigation.getByRole('link', { name: 'Dashboard', exact: true }).click();
       await page.waitForURL(base + '/?tab=dashboard');
       if (width < 1024) {

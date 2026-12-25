@@ -6,7 +6,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { FiChevronDown, FiLogOut, FiMenu, FiShield, FiX } from 'react-icons/fi';
 import type { Destination, MenuItem } from '@/lib/academy-navigation';
 
-const row = 'flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold transition-colors hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-300';
+const baseRow = 'flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-300';
+const row = baseRow + ' hover:bg-white/10';
 
 export function Sidebar({ menu, current, signOut }: {
   menu: MenuItem[];
@@ -56,9 +57,8 @@ export function Sidebar({ menu, current, signOut }: {
             if (group.children.length) setExpanded(prev => ({ ...prev, [group.label]: true }));
           }
         }}
-        className={row + ' min-w-0 flex-1 ' + (active
-          ? 'bg-blue-600 text-white hover:bg-blue-600'
-          : 'text-blue-50') + (icon ? '' : ' leading-tight')}>
+        className={(active ? baseRow + ' bg-blue-600 text-white' : row + ' text-blue-50') +
+          ' min-w-0' + (icon ? '' : ' leading-tight')}>
         {icon}
         <span>{target.label}</span>
         {active && <span aria-hidden className="ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-amber-300" />}
@@ -81,19 +81,17 @@ export function Sidebar({ menu, current, signOut }: {
           return <div key={label}>
             {menu[index - 1]?.section !== section &&
               <p className="px-3 pb-1.5 pt-4 text-[10px] font-bold uppercase tracking-[0.16em] text-blue-200/80">{section}</p>}
-            <div className="flex items-center gap-0.5">
-              {target && link(target, icon)}
-              {!!children.length && <button type="button" aria-expanded={visible} aria-controls={id}
-                aria-label={target ? label + ' submenu' : undefined}
+            {target ? link(target, icon) : <>
+              <button type="button" aria-expanded={visible} aria-controls={id}
                 onClick={() => setExpanded(prev => ({ ...prev, [label]: !visible }))}
-                className={row + (target ? ' shrink-0' : ' w-full') + (selected && !target ? ' bg-white/10 text-white' : ' text-blue-50')}>
-                {!target && <>{icon}{label}</>}
+                className={row + ' w-full' + (selected ? ' bg-white/10 text-white' : ' text-blue-50')}>
+                {icon}{label}
                 <FiChevronDown aria-hidden className={'ml-auto h-4 w-4 text-blue-200 transition-transform ' + (visible ? 'rotate-180' : '')} />
-              </button>}
-            </div>
-            {!!children.length && <div hidden={!visible} id={id} className="ml-5 mt-1 space-y-0.5 border-l border-blue-200/25 pl-2">
-              {children.map(child => link(child))}
-            </div>}
+              </button>
+              <div hidden={!visible} id={id} className="ml-5 mt-1 space-y-0.5 border-l border-blue-200/25 pl-2">
+                {children.map(child => link(child))}
+              </div>
+            </>}
           </div>;
         })}
       </nav>

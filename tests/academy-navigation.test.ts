@@ -11,7 +11,11 @@ describe('academy navigation', () => {
     const hrefs = [...tabs.map(id => '/?tab=' + id), '/admissions', '/supervision'];
     if (role === 'SUPERADMIN') hrefs.push('/?tab=pricing');
     expect(links.map(item => item.href).sort()).toEqual(hrefs.sort());
-    expect(menu.every(item => item.link || item.children.length)).toBe(true);
+    expect(menu.every(item => Boolean(item.link) !== Boolean(item.children.length))).toBe(true);
+    const admissions = menu.find(item => item.label === 'Admissions');
+    expect(admissions.children.map(d => d.label)).toEqual(['Admissions workspace', 'Confirmed Registrations', 'Enrollments']);
+    expect(resolveDestination(menu, '/admissions', new URLSearchParams('view=paid')).current)
+      .toEqual({ item: admissions.children[0], group: admissions });
     expect(menu.find(item => item.label === 'People').children.map(d => d.label)).toEqual(['Students', 'Families', 'Tutors']);
     for (const link of links) {
       const url = new URL(link.href, 'https://example.invalid');
