@@ -37,6 +37,7 @@ model User {
   passwordResetTokens          PasswordResetToken[]          @relation("UserPasswordResetTokens")
   confirmedRegistrationImports ConfirmedRegistrationImport[] @relation("ConfirmedRegistrationImporter")
   paymentProofs                PaymentProof[]                @relation("PaymentProofUploader")
+  admissionsRehearsals         AdmissionsRehearsal[]
   importActivityLogs           ImportActivityLog[]           @relation("ImportActivityActor")
   claimedEnrollments           ProgramEnrollment[]           @relation("EnrollmentClaims")
   completionDecisions          ClassCompletionDecision[]     @relation("CompletionReviewer")
@@ -52,6 +53,21 @@ model User {
   teacherProfile               Teacher?
 
   @@index([email])
+}
+
+// Isolated staging exercises. No relationship to real registrations, payments or mail.
+model AdmissionsRehearsal {
+  invoiceId String
+  revision  Int
+  action    String
+  actorId   String?
+  actor     User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  event     String
+  snapshot  Json
+  createdAt DateTime @default(now())
+
+  @@id([invoiceId, revision])
+  @@index([actorId])
 }
 
 model MfaChallenge {

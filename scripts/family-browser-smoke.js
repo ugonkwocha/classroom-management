@@ -69,7 +69,7 @@ async function smoke() {
   await once(socket, 'close');
   const base = 'http://127.0.0.1:' + port;
   const app = spawn(process.execPath, [require.resolve('next/dist/bin/next'), 'start', '-H', '127.0.0.1', '-p', port],
-    { stdio: 'inherit', env: { ...process.env, NODE_ENV: 'production', NEXT_TELEMETRY_DISABLED: '1' } });
+    { stdio: 'inherit', env: { ...process.env, ADMISSIONS_REVIEW: 'local', NODE_ENV: 'production', NEXT_TELEMETRY_DISABLED: '1' } });
   let browser;
   try {
     for (let i = 0; i < 60; i++) {

@@ -152,6 +152,8 @@ module.exports = async function roleSmoke(browser, db, base, admin) {
   assert.equal((await db.completionDraft.findUniqueOrThrow({ where: { enrollmentId: row.id } })).preparedBy, worker.id);
   console.log('PASS  Mobile Support, pending waitlist, payment restrictions, group placement and draft-only completion');
 
+  await require('./admissions-browser-smoke')({ support, admin, base, db, call });
+
   // Hold a live search while the worker switches roles. It must never repopulate the next workspace.
   let release;
   const blocked = new Promise(resolve => { release = resolve; });
@@ -191,6 +193,7 @@ module.exports = async function roleSmoke(browser, db, base, admin) {
   assert.deepEqual(supervised.classes[0].roster, [{ name: 'Child 1', attendance: null }]);
   assert.doesNotMatch(JSON.stringify(supervised), /stale-entry|studentId|email|phone|paymentStatus|familyId/);
   await call(support, admissions + '?family=' + familyId, 403);
+  await call(support, admissions + '/review', 403);
   await call(support, 'portal/tutor/classes/' + group.id + '/sessions', 403, {});
   await call(support, supervision, 200, { classId: group.id, note: 'No session observed' });
   const reportId = (await call(support, supervision, 200)).reports[0].id;
@@ -230,6 +233,7 @@ module.exports = async function roleSmoke(browser, db, base, admin) {
   await call(learning, 'auth/workspace', 403, { from: 'STUDENT', workspace: 'parent' });
   await call(learning, 'portal/parent/dashboard', 403);
   await call(learning, admissions, 403);
+  await call(learning, admissions + '/review', 403);
   console.log('PASS  Former tutor, separate Parent workspace, unapproved secondary access and student isolation');
   await db.class.update({ where: { id: group.id }, data: { isArchived: true } });
   assert.equal((await call(support, supervision, 200)).classes.length, 0);

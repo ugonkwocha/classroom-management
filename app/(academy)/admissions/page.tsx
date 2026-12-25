@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { OperationalWorkspace, workspaceRequest, card, inputStyle, actionStyle } from '@/components/OperationalWorkspace';
+import { workspaceRequest, card, inputStyle, actionStyle } from '@/components/OperationalWorkspace';
 import { WhatsAppFields } from '@/components/WhatsAppFields';
 import { PhoneInput } from '@/components/ui';
 import { whatsappDraft, whatsappPayload } from '@/lib/whatsapp';
@@ -17,7 +17,7 @@ type Case = { family: Match & { students: (Person & { id: string; certificates: 
 const endpoint = '/api/portal/admissions';
 const blank = { phone: '', phoneCountryCode: 'NG' };
 
-function Admissions() {
+export default function Admissions() {
   const requests = useRef<AbortController | null>(null);
   useEffect(() => {
     const controller = new AbortController();
@@ -180,8 +180,4 @@ function Admissions() {
       </article>)}
     </section>}
   </>;
-}
-
-export default function AdmissionsPage() {
-  return <OperationalWorkspace title="Admissions" access="CUSTOMER_SUPPORT"><Admissions /></OperationalWorkspace>;
 }
