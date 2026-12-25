@@ -1,0 +1,59 @@
+// Only the disposable local recovery drill calls this. Never submit a grant to Zoho.
+const assert = require('node:assert/strict');
+
+module.exports = async function zohoSmoke({ admin, superPage: page, base, call }) {
+  assert.equal(new URL(base).hostname, '127.0.0.1');
+  const path = 'portal/admissions/zoho';
+  await call(admin, path, 403);
+  await call(page, path, 200);
+  await call(page, path, 422, { action: 'connect' });
+  await admin.goto(base + '/admissions?view=zoho');
+  await admin.getByRole('heading', { name: 'Find a family' }).waitFor();
+  assert.equal(await admin.getByRole('link', { name: /Zoho test/ }).count(), 0);
+  await admin.goto(base + '/?tab=dashboard');
+  await page.goto(base + '/admissions');
+  await page.getByRole('link', { name: /Zoho test/ }).click();
+  const start = page.getByRole('button', { name: 'Start private test' });
+  await start.waitFor();
+  const capture = async name => {
+    assert.equal(await page.evaluate(() => document.body.scrollWidth <= innerWidth), true);
+    if (process.env.REVIEW_SCREENSHOTS === '1') await page.screenshot({
+      fullPage: true, animations: 'disabled', path: 'tmp/admissions-qa/' + name + '.png',
+    });
+  };
+  await capture('zoho-mobile');
+  const actions = [];
+  const fixture = async route => {
+    const { action } = route.request().postDataJSON();
+    actions.push(action);
+    const now = Date.now();
+    const view = { organization: 'Demo Studio', ending: '4127', started: now - 5000, expiresAt: now + 3600000,
+      checked: now, nextCheck: now + (action === 'sync' ? 60000 : 1000), rows: action === 'sync' ?
+        [{ id: '310', number: 'TEST-02', payer: 'Demo payer', currency: 'CAD', total: 450, paymentDate: '2026-12-01' }] : [] };
+    await route.fulfill({ json: { view: action === 'disconnect' ? null : view } });
+  };
+  const url = base + '/api/' + path;
+  await page.route(url, fixture);
+  try {
+    for (const [label, value] of [['Organisation name', 'Demo Studio'], ['Organisation ID', '554127'],
+      ['Client ID', 'demo-id'], ['Client secret', 'fictional'], ['One-time code', 'fictional']]) {
+      await page.getByLabel(label, { exact: true }).fill(value);
+    }
+    await page.getByRole('checkbox', { name: /authorised to test/ }).check();
+    await start.click();
+    await page.getByText('Watching for payments').waitFor();
+    await page.getByText('TEST-02').waitFor();
+    await capture('zoho-result-mobile');
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await capture('zoho-result');
+    await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
+    await start.waitFor();
+    assert.equal(await page.getByText('TEST-02').count(), 0);
+    assert.deepEqual(actions, ['connect', 'sync', 'disconnect']);
+  } finally {
+    await page.unroute(url, fixture);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(base + '/?tab=dashboard');
+  }
+  console.log('PASS  Private Zoho access, mobile setup, simulated auto-check and disconnect');
+};

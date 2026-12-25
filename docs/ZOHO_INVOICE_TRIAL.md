@@ -1,0 +1,37 @@
+# Private Zoho Invoice test on staging
+
+[Open the test](https://staging.9jacodekids.com/admissions?view=zoho) as Super-admin, or choose **Admissions → Admissions workspace → Zoho test · Private**. The adjacent **Paid invoices · Trial** tab is the separate shared exercise with fictional families.
+
+Use the other business’s authorised **.com** login. Leave the academy login, invoice templates, email settings and automations alone. A separate browser profile can help keep the logins distinct.
+
+## Connect once for a test session
+
+1. In [Zoho Invoice](https://invoice.zoho.com/), open the organisation menu and select **Manage Organizations**. Enter the [organisation name and ID](https://www.zoho.com/invoice/api/v3/introduction/) on the private staging screen. Confirm you have selected the correct business.
+2. In the same Zoho profile, open the [Zoho API Console](https://api-console.zoho.com/). Select **Self Client**. If you need to create one, follow [Zoho’s Self Client instructions](https://www.zoho.com/developer/oauth/self-client/overview.html). Leave existing app credentials and integrations intact.
+3. From the **Client Secret** tab, enter the client ID and secret directly into the staging form. Never post a password, client secret, code or token in chat, a screenshot or a support ticket.
+4. Use **Copy permissions** in staging. In Zoho, choose **Generate Code**, paste the two permissions below, add a description such as “Private invoice test” and select the same business if prompted. [Zoho’s code normally expires after three minutes](https://www.zoho.com/developer/oauth/self-client/authorization-code-flow.html), so generate it last.
+
+   `ZohoInvoice.settings.READ,ZohoInvoice.invoices.READ`
+
+5. Enter the code in staging, tick the confirmation and choose **Start private test**. Wait for **Watching for payments** and verify the business name and last four digits of its ID. If the check fails, confirm the account and generate a new code before retrying.
+
+## Test the next genuine payment
+
+Keep the private tab visible. When the business next receives payment, follow its usual process in Zoho. Avoid recording a fictional payment in the business’s books. The CMS only reads invoice status. It cannot verify a bank deposit.
+
+| Check | Expected result |
+| --- | --- |
+| Start the test | No previously paid invoices appear. |
+| An invoice remains unpaid or partly paid | It stays out of the list. |
+| A new or older invoice becomes fully paid | The next check shows its number, customer name, amount, currency and available payment date. |
+| Refresh the tab or select **Check now** | Each currently paid invoice appears once. |
+| Open another staff login | It cannot read your private results. |
+| Select **Disconnect** | Staging clears the connection and returns to setup. This does not change Zoho’s settings. |
+
+## Boundaries of this release
+
+- The server verifies the supplied [organisation](https://www.zoho.com/invoice/api/v3/organizations/) and requests [paid invoices](https://www.zoho.com/invoice/api/v3/invoices/) for that ID only. It checks the ID and name, rejects recognised academy identifiers, and never automatically selects the default account.
+- Each check reads the paid list, including historical invoice summaries. The first scan keeps only paid IDs for comparison. Subsequent results require a new ID, paid status, positive total and zero balance. Paid invoices that cease to qualify disappear on refresh. The test requests up to ten pages of 200 records per check and stops if it cannot read the full list.
+- Refresh runs every 60 to 150 seconds while the tab is visible. Returning to the screen during the same session checks for newly paid invoices. It does not run a background worker or install a webhook.
+- The session lasts up to one hour, subject to CMS sign-in expiry or a server restart. The server holds the access token, comparison IDs and current results in process memory. It discards the client secret, grant code and refresh token after setup. It does not store credentials or invoices in the CMS database. Use **Disconnect** before leaving a shared device. Each new connection starts a fresh comparison.
+- No family matching, enrolment, placement, PDF forwarding, email, WhatsApp or Meta action occurs. A separate release would be needed for unattended synchronisation and the staff queue.

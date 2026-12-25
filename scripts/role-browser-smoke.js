@@ -97,6 +97,7 @@ module.exports = async function roleSmoke(browser, db, base, admin) {
     await checkWorkspaceLinks(superPage, width);
   }
   console.log('PASS  Admin and Super-admin can open both sidebar workspaces and return on desktop and mobile');
+  await require('./zoho-browser-smoke')({ admin, superPage, base, call });
   const staffPage = await signIn(worker);
   await staffPage.waitForURL(base + '/account');
   assert.equal(await staffPage.getByRole('navigation', { name: 'Main navigation' }).count(), 0);
@@ -132,6 +133,8 @@ module.exports = async function roleSmoke(browser, db, base, admin) {
   await support.getByRole('heading', { name: 'Child 1' }).waitFor();
   assert.equal(await support.evaluate(() => document.body.scrollWidth <= innerWidth), true);
   const admissions = 'portal/admissions', supervision = 'portal/supervision';
+  await call(support, admissions + '/zoho', 403);
+  assert.equal(await support.getByRole('link', { name: /Zoho test/ }).count(), 0);
   await call(support, supervision, 403);
   await call(support, 'auth/workspace', 403, { from: 'CUSTOMER_SUPPORT', workspace: 'admin' });
   for (const route of ['users', 'families', 'students', 'classes', 'pricing', 'portal/parent/dashboard', 'portal/tutor/dashboard']) {
