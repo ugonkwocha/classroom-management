@@ -4,7 +4,9 @@ import prisma from './prisma';
 import { zohoTrialOrganizationDigest } from './admissions-review-environment';
 import { checkOfficer, placeWaitlisted } from './admissions-placement';
 import { assignmentAddresses, assignmentRecipients, notifyAdmissionsPlacement } from './enrollment-notifications';
-import { ReviewError } from './admissions-review';
+import { check, nameOf, readRegistration, searchWordPress, suggest } from './zoho-matching';
+import { prepare, createIntake, recordImport } from './zoho-intake';
+import type { InvoiceHint } from './zoho-invoice-trial';
 import { admissionsBatchOpen } from './program-enrollment-availability';
 import { phoneKey } from './phone-number';
 import type { CmsRequest, CmsResult, FamilyDetail, FamilyMatch, PrivatePayment } from './zoho-admissions';
@@ -16,18 +18,12 @@ const familySelect = {
     select: { id: true, firstName: true, lastName: true, phoneNormalized: true, needsReview: true },
   },
 } as const;
-const nameOf = (person: { firstName: string; lastName: string }) =>
-  [person.firstName, person.lastName].filter(Boolean).join(' ');
-
 function summary(family: Prisma.FamilyGetPayload<{ select: typeof familySelect }>): FamilyMatch {
   const primary = family.guardians.length === 1 && family.guardians[0];
   return { id: family.id, name: family.displayName, guardian: primary ? nameOf(primary) : '',
     ending: primary ? primary.phoneNormalized?.slice(-4) || '' : '' };
 }
 
-function check(value: unknown, error: string): asserts value {
-  if (!value) throw new ReviewError(error);
-}
 const validId = (id: unknown) => typeof id === 'string' && !!id.trim() && id.length <= 100;
 
 async function search(query: string) {
@@ -56,25 +52,9 @@ async function search(query: string) {
   return matches.map(summary);
 }
 
-async function details(tx: Directory, familyId: string, row: PrivatePayment): Promise<FamilyDetail> {
-  check(validId(familyId), 'Select a family from the directory.');
-  const family = await tx.family.findFirst({
-    where: { id: familyId, isArchived: false },
-    select: { ...familySelect, guardians: { where: { isActive: true },
-      select: { ...familySelect.guardians.select, isPrimary: true, isActive: true, email: true } }, students: { orderBy: { firstName: 'asc' }, select: {
-      id: true, firstName: true, lastName: true, email: true,
-      enrollments: { where: { status: { in: ['ASSIGNED', 'WAITLIST'] } },
-        select: { id: true, classId: true, status: true, programId: true, batchNumber: true } },
-    } } },
-  });
-  check(family, 'This family is unavailable. Check the family in the CMS.');
-  const primary = family.guardians.filter(g => g.isPrimary);
-  const guardian = primary.length === 1 && primary[0];
-  const draft = row.enrolment;
-  const warning = !guardian || guardian.needsReview ? 'The primary guardian needs review in the CMS.' :
-    draft && (draft.guardianId !== guardian.id || draft.seats.some(s => !family.students.some(c => c.id === s.studentId))) ?
-      'The guardian or learner link changed. Review the family in the CMS.' :
-      !family.students.length ? 'This family has no learners in the CMS.' : '';
+async function batchOptions(tx: Directory, students: {
+  id: string; enrollments: { programId: string; batchNumber: number; status: string }[];
+}[] = []) {
   const programs = await tx.program.findMany({
     where: { classes: { some: { isArchived: false } } }, orderBy: { startDate: 'asc' },
     select: { id: true, name: true, year: true, type: true, batches: true, startDate: true,
@@ -95,7 +75,7 @@ async function details(tx: Directory, familyId: string, row: PrivatePayment): Pr
       if (!choices.length || !admissionsBatchOpen(program, batch)) continue;
       const assigned = new Set<string>();
       const waitlisted: string[] = [];
-      for (const student of family.students) {
+      for (const student of students) {
         for (const e of student.enrollments) {
           if (e.programId !== programId || e.batchNumber !== batch) continue;
           if (e.status === 'ASSIGNED') assigned.add(student.id);
@@ -110,9 +90,32 @@ async function details(tx: Directory, familyId: string, row: PrivatePayment): Pr
           available: Math.max(0, group.capacity - taken.size), template: !!group.course.emailTemplate?.isActive };
       });
       options.push({ programId, program: program.name + ' · ' + program.year, batch, groups: availableGroups,
-        assigned: family.students.filter(s => assigned.has(s.id)).map(s => s.id), waitlisted });
+        assigned: students.filter(s => assigned.has(s.id)).map(s => s.id), waitlisted });
     }
   }
+  return options;
+}
+
+async function details(tx: Directory, familyId: string, row: PrivatePayment): Promise<FamilyDetail> {
+  check(validId(familyId), 'Select a family from the directory.');
+  const family = await tx.family.findFirst({
+    where: { id: familyId, isArchived: false },
+    select: { ...familySelect, guardians: { where: { isActive: true },
+      select: { ...familySelect.guardians.select, isPrimary: true, isActive: true, email: true } }, students: { orderBy: { firstName: 'asc' }, select: {
+      id: true, firstName: true, lastName: true, email: true,
+      enrollments: { where: { status: { in: ['ASSIGNED', 'WAITLIST'] } },
+        select: { id: true, classId: true, status: true, programId: true, batchNumber: true } },
+    } } },
+  });
+  check(family, 'This family is unavailable. Check the family in the CMS.');
+  const primary = family.guardians.filter(g => g.isPrimary);
+  const guardian = primary.length === 1 && primary[0];
+  const draft = row.enrolment;
+  const warning = !guardian || guardian.needsReview ? 'The primary guardian needs review in the CMS.' :
+    draft && (draft.guardianId !== guardian.id || draft.seats.some(s => !family.students.some(c => c.id === s.studentId))) ?
+      'The guardian or learner link changed. Review the family in the CMS.' :
+      !family.students.length ? 'This family has no learners in the CMS.' : '';
+  const options = await batchOptions(tx, family.students);
   const students: FamilyDetail['students'] = family.students.map(child => ({ id: child.id, name: nameOf(child) }));
   // A placement made through the regular staff screens supersedes the saved
   // checkpoint. Never infer a link from a matching name or a new enrolment.
@@ -190,19 +193,44 @@ async function enrol(tx: Directory, row: PrivatePayment, cmd: Extract<CmsRequest
 }
 
 export async function cmsAdmissions(rows: PrivatePayment[], request: CmsRequest, actorId: string,
-  save?: (tx: Directory) => Promise<void>): Promise<{ changed: boolean; result: CmsResult }> {
+  save?: (tx: Directory) => Promise<void>, hints?: Map<string, InvoiceHint>): Promise<{ changed: boolean; result: CmsResult }> {
   const row = rows.find(r => r.caseKey === request.caseKey);
   check(row, 'This paid invoice changed. Reopen Admissions.');
   const current = row.enrolment;
   const cmd = request.command;
   check(cmd && typeof cmd === 'object' && (current?.version ?? null) === request.version,
     'This enrolment changed. Reopen the invoice for the latest version.');
+  if (cmd.kind === 'suggest' || cmd.kind === 'wordpress' || cmd.kind === 'prepare' || cmd.kind === 'intake') {
+    check(!current, 'Already enrolled. Reopen the linked family.');
+    if (cmd.kind === 'suggest') return { changed: false, result: { suggestions: await suggest(rows, cmd.keys, hints) } };
+    if (cmd.kind === 'wordpress') return { changed: false, result: {
+      registrations: await searchWordPress(cmd.query, cmd.submission === true) } };
+  }
   if (cmd.kind === 'search') {
     check(!current, 'Reopen the linked family.');
     return { changed: false, result: { matches: await search(cmd.query) } };
   }
+  // Keep outbound reads outside the database transaction.
+  const registration = (cmd.kind === 'prepare' || cmd.kind === 'intake') && cmd.source
+    ? await readRegistration(cmd.source) : undefined;
+  if (cmd.kind === 'prepare') {
+    const intake = await prisma.$transaction(async tx => prepare(tx, await batchOptions(tx), registration));
+    return { changed: false, result: { intake } };
+  }
   const previous = JSON.stringify(current);
   const outcome = await prisma.$transaction(async tx => {
+    if (cmd.kind === 'intake') {
+      const input = await createIntake(tx, cmd, actorId, registration);
+      const family = await details(tx, input.familyId, row);
+      check(!family.warning, family.warning);
+      const option = family.options.find(o => o.programId === cmd.programId && o.batch === cmd.batch);
+      check(option, 'Choose an open batch with available courses.');
+      await enrol(tx, row, { kind: 'enrol', staging: true, confirmed: true, familyId: input.familyId,
+        guardianId: input.guardianId, seats: input.seats, programId: option.programId, batch: option.batch }, family, option, actorId);
+      if (registration) await recordImport(tx, actorId, row.enrolment, registration, input.mappingId, input.guardian);
+      await save?.(tx);
+      return { changed: true, family: await details(tx, input.familyId, row) };
+    }
     if (cmd.kind === 'clear') {
       check(current && !current.seats[0]?.enrollmentId, 'Manage staging placements in Enrollments.');
       delete row.enrolment;

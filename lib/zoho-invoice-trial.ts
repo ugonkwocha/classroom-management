@@ -36,7 +36,11 @@ export type Renewal = { clientId: string; clientSecret: string; refreshToken: st
 type SavedPractice = Pick<PrivatePayment, 'id' | 'records' | 'enrolment'> & { fingerprint: string };
 export type SavedTrial = { renewal: Renewal; baseline: string[]; started: number; practice?: SavedPractice[] };
 export type PendingTrial = Connection & { view: ConfirmationView; renewal?: Renewal };
+// Contact hints are available to the matching service only. Never include them
+// in the browser view, private checkpoints, shared payment or WordPress query.
+export type InvoiceHint = { customer: string; email: string; phone: string };
 export type Trial = Connection & {
+  hints?: Map<string, InvoiceHint>;
   accessExpiresAt: number;
   baseline: Set<string>;
   view: TrialView;
@@ -56,7 +60,7 @@ const academy = (value: string) => /(?:9ja|naija)codekids|codebottechnologies/.t
 // Numeric identifiers in API examples can exceed Number.MAX_SAFE_INTEGER.
 // Node 22 provides the original decimal source to JSON.parse revivers.
 function parseId(key: string, value: unknown, context?: { source?: string }) {
-  return (key === 'invoice_id' || key === 'organization_id') && typeof value === 'number'
+  return (key === 'invoice_id' || key === 'organization_id' || key === 'customer_id') && typeof value === 'number'
     ? context?.source ?? value : value;
 }
 
@@ -142,6 +146,7 @@ function amount(value: unknown) {
 async function scan(token: string, org: string, baseline?: Set<string>, requestedNumber?: string) {
   const ids = new Set<string>();
   const rows: PaidRow[] = [];
+  const hints = new Map<string, InvoiceHint>();
   for (let page = 1; page <= maxPages; page++) {
     const data = await read('/invoices?filter_by=Status.Paid&per_page=' + pageSize + '&page=' + page, token, org);
     if (!Array.isArray(data.invoices)) throw new ZohoIssue('Zoho returned an incomplete invoice list. Retry the check.');
@@ -160,6 +165,9 @@ async function scan(token: string, org: string, baseline?: Set<string>, requeste
       const total = amount(invoice.total);
       const currency = field(invoice.currency_code, 3);
       if (amount(invoice.balance) !== 0 || !Number.isFinite(total) || total <= 0 || !/^[A-Z]{3}$/.test(currency)) continue;
+      hints.set(id, { customer: digits(invoice.customer_id),
+        email: (field(invoice.customer_email) || field(invoice.email)).toLowerCase(),
+        phone: field(invoice.customer_phone) || field(invoice.phone) });
       rows.push({ id, number,
         payer: field(invoice.customer_name) || 'No customer name', total, currency,
         paymentDate: /^\d{4}-\d{2}-\d{2}$/.test(invoice.last_payment_date) ? invoice.last_payment_date : null });
@@ -167,7 +175,7 @@ async function scan(token: string, org: string, baseline?: Set<string>, requeste
     const more = data.page_context?.has_more_page;
     if (more != null && typeof more !== 'boolean') throw new ZohoIssue('Zoho returned an incomplete page. Retry the check.');
     if (more === false || (more == null && data.invoices.length < pageSize)) {
-      return { ids, rows, pages: page };
+      return { ids, rows, hints, pages: page };
     }
   }
   throw new ZohoIssue('This account has too many paid invoices for the staging trial. No partial list was used.');
@@ -256,7 +264,7 @@ export async function renewTrial(saved: SavedTrial, loginExpiry: number, prior?:
   if (rotated) saved.renewal.refreshToken = rotated;
   return {
     token: checked.token, accessExpiresAt: checked.expiresAt, organizationId: org,
-    baseline: prior?.baseline ?? new Set(saved.baseline),
+    hints: prior?.hints, baseline: prior?.baseline ?? new Set(saved.baseline),
     view: { stage: 'watching', organization: checked.organization, ending: org.slice(-4), remembered: true,
       expiresAt: loginExpiry, started: saved.started, checked: prior?.view.checked ?? 0,
       nextCheck: prior?.view.nextCheck ?? 0, rows: prior?.view.rows ?? [] },
@@ -300,7 +308,7 @@ export async function refreshTrial(trial: Trial, requestedNumber?: string, resto
   const saved = new Map(restoring.map(item => [item.id, item]));
   const excluded = new Set(trial.baseline);
   for (const id of saved.keys()) excluded.delete(id);
-  const { rows: results, pages } = await scan(trial.token, trial.organizationId, excluded, requestedNumber);
+  const { rows: results, pages, hints } = await scan(trial.token, trial.organizationId, excluded, requestedNumber);
   const matches = requestedNumber ? results.filter(row => row.number === requestedNumber) : [];
   if (matches.length === 1) trial.baseline.delete(matches[0].id);
   const previous = new Map(trial.view.rows.map(row => [row.id, row]));
@@ -315,6 +323,7 @@ export async function refreshTrial(trial: Trial, requestedNumber?: string, resto
       { ...row, caseKey: randomUUID(), records: restore ? checkpoint.records : [],
         ...(restore && checkpoint.enrolment && { enrolment: checkpoint.enrolment }) });
   }
+  trial.hints = new Map(rows.map(row => [row.id, hints.get(row.id)]));
   const checked = Date.now();
   return {
     view: { ...trial.view, rows, checked, nextCheck: checked + interval(pages) },

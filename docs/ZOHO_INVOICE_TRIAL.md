@@ -45,14 +45,30 @@ The form clears the client secret and one-time code after submission. Before a r
 
 Zoho documents the [Self Client code exchange](https://www.zoho.com/developer/oauth/self-client/authorization-code-flow.html) and [causes of client errors](https://help.zoho.com/portal/en/kb/accounts/faqs-troubleshooting/faqs/oauth/articles/invalid-client-or-invalid-client-secret).
 
-## Use a staging family and class
+## Match a payment and enrol
 
-1. In **Zoho test · My invoices**, choose **Open Admissions** on a paid invoice. For an earlier payment, enter the exact number under **Use an earlier paid invoice** and choose **Find invoice**.
-2. Search by family, learner or guardian name, full guardian email, phone or WhatsApp number. Check the primary guardian and phone ending before choosing **View learners**. Payer names and amounts never select a household or number of places automatically.
-3. Select an open Weekend Club or Holiday Camp batch, tick the learners and choose one course per child. Confirm the selection, then select **Enrol**. The CMS marks the payment confirmed on staging. This step creates or updates a pending waitlist entry for each learner. It sends no email.
-4. Select a class and check the schedule and recipients. **Place and email** reserves a seat, updates the roster and sends the course’s active class assignment template. Eligible active guardians receive the class details. A learner with an email address receives a student copy. Only CMS data is used in these emails.
-5. Open **Communications → Email Logs** to check delivery. Sent means the provider accepted the email. Check the inbox or delivery status to confirm arrival. A failed send leaves the seat assigned. Check the address and use the existing resend action for the failed recipient.
-6. To finish later, sign out without disconnecting. In the same remembered browser choose **Resume Admissions**. **Refresh status** reads the CMS again, including placements made through **Admissions → Enrollments**. Use Enrollments for subsequent placement changes.
+1. Choose **Open Admissions** on a paid invoice in **Zoho test · My invoices**. To test an earlier payment, use the exact number under **Use an earlier paid invoice**.
+2. Review the suggestions. Confirm the guardian, phone ending and children. A payer can be someone other than the guardian. A match never creates a record or chooses learners automatically.
+3. Use one of these routes on the invoice.
+
+| Situation | What to do |
+| --- | --- |
+| Returning family | Select **View learners** or **Find existing family**. Search by a family, guardian or learner name, full guardian email, phone or WhatsApp number. Choose the children, programme, batch and courses. Select **Enrol**. |
+| WordPress form submitted | Choose **Review registration** on a suggestion, or **Import from WordPress**. Search by name, email, phone or submission ID. Check the parent, all children, courses and mapped batch. Confirm any matching CMS family and link each existing learner or add a sibling. Select **Import and enrol**. |
+| New family without a submission | Select **+ Create family** and enter the confirmed guardian details, required phone and optional WhatsApp preference. Only record consent that the guardian has given. Add all siblings and choose courses before selecting **Create family and enrol**. |
+| Paid before registering | Keep the invoice open or return later. Select **Refresh matches** after the form is submitted. Use the submission ID if the payer and guardian names differ. |
+
+The CMS checks the first 25 invoices in the list and checks later invoices when opened. It ranks earlier confirmed enrolments for the same Zoho customer in the connected paid list, matching contact details if available, reversed names and similar names. Matches show the reason. Raw customer IDs and contact hints stay in server memory. This comparison uses the currently connected business and its available paid rows. Disconnecting clears the private connection.
+
+Automatic WordPress matching compares up to ten mapped submissions from the latest twenty Fluent Forms entries with the invoice inside the CMS. It never sends the payer name to WordPress. A manual WordPress search sends only the entered search term or ID. Check the WordPress connection and active form mappings if the results are unavailable. Older records can be found by direct search.
+
+WordPress import rechecks the submission and mapping when you confirm. An already imported submission, changed form, ambiguous household or unmapped date requires review. A submission spanning multiple batches needs the existing **Confirmed Registrations** workflow. Do not enrol the same payment again from Zoho. The form, children, staging payment history, waitlist and private link are saved together. New enrolments use the CMS price and appear in the shared waitlist. Email is sent only on placement.
+
+## Place learners and check email
+
+1. Select a class and check the schedule and recipients. **Place and email** reserves a seat, updates the roster and sends the course’s active class assignment template. Eligible active guardians receive the class details. A learner with an email address receives a student copy. Only CMS data is used in these emails.
+2. Open **Communications → Email Logs** to check delivery. Sent means the provider accepted the email. Check the inbox or delivery status to confirm arrival. A failed send leaves the seat assigned. Check the address and use the existing resend action for the failed recipient.
+3. To finish later, sign out without disconnecting. In the same remembered browser choose **Resume Admissions**. **Refresh status** reads the CMS again, including placements made through **Admissions → Enrollments**. Use Enrollments for subsequent placement changes.
 
 The CMS uses the existing pending enrolment’s price or the active standard price for new enrolments. The shared payment record is labelled as a staging test. No amount, currency conversion, invoice number or payer name from the other business is posted to the shared CMS. Each invoice can cover siblings in one batch. Choose all of them before enrolling. An opaque audit identifier prevents using the same payment again after disconnecting.
 

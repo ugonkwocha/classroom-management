@@ -5,6 +5,7 @@ import { reviewEnabled } from '@/lib/admissions-review-environment';
 import { rateLimit } from '@/lib/rate-limit';
 import { PlacementError } from '@/lib/admissions-placement';
 import { MISSING_PREPARATION_TEMPLATE_ERROR } from '@/lib/course-email-template-requirements';
+import { GuardianPhoneError } from '@/lib/guardian-phone';
 import { ReviewError } from '@/lib/admissions-review';
 import { editPractice, type CmsResult } from '@/lib/zoho-admissions';
 import { cmsAdmissions } from '@/lib/zoho-cms-admissions';
@@ -194,7 +195,7 @@ async function run(request: NextRequest) {
             if (!stored) return;
             stored.practice = savedPractice(rows);
             committedSeal = await updateTrial(actor, browser, sealed, stored, tx);
-          });
+          }, trial.hints);
           if (committedSeal) {
             slot.sealHash = digest(committedSeal);
             issueBrowser = browser;
@@ -223,7 +224,7 @@ async function run(request: NextRequest) {
     if (cms && ['P2034', 'P2002'].includes(err?.code)) {
       return reply({ error: 'Another change was saved. Refresh and check Enrollments before retrying.', view: slot.trial.view }, 409);
     }
-    if (err instanceof ReviewError || err instanceof PlacementError || err?.message === MISSING_PREPARATION_TEMPLATE_ERROR) return reply({ error: err.message, view: slot.trial.view }, 409);
+    if (err instanceof ReviewError || err instanceof GuardianPhoneError || err instanceof PlacementError || err?.message === MISSING_PREPARATION_TEMPLATE_ERROR) return reply({ error: err.message, view: slot.trial.view }, 409);
     const issue = err instanceof ZohoIssue ? err : new ZohoIssue(practice || cms ?
       'Could not confirm this step was saved. Reload the test before retrying.' : 'Unable to check Zoho. Try again.');
     if (!slot.trial || issue.expired || resume) remove(key, slot);

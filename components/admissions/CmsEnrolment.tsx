@@ -4,7 +4,8 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { FiCheckCircle, FiMail, FiSearch } from 'react-icons/fi';
 import { actionStyle, inputStyle } from '@/components/OperationalWorkspace';
-import type { CmsCommand, CmsRequest, CmsResult, FamilyDetail, FamilyMatch, PrivatePayment } from '@/lib/zoho-admissions';
+import InvoiceIntake from './InvoiceIntake';
+import type { Intake, RegistrationMatch, SuggestionSet, CmsCommand, CmsRequest, CmsResult, FamilyDetail, FamilyMatch, PrivatePayment } from '@/lib/zoho-admissions';
 
 export type CmsAction = (data: CmsRequest) => Promise<CmsResult | undefined>;
 type Option = FamilyDetail['options'][number];
@@ -23,10 +24,14 @@ function Identity({ family }: { family: FamilyMatch }) {
   </span>;
 }
 
-export default function CmsEnrolment({ row, cms, remembered, busy }: {
-  row: PrivatePayment; cms: CmsAction; remembered: boolean; busy: string;
+export default function CmsEnrolment({ row, cms, remembered, busy, suggestions, refresh }: {
+  refresh: () => void; suggestions?: SuggestionSet; row: PrivatePayment; cms: CmsAction; remembered: boolean; busy: string;
 }) {
   const draft = row.enrolment;
+  const [intake, setIntake] = useState<Intake>();
+  const [mode, setMode] = useState<'cms' | 'wordpress'>('cms');
+  const [registrations, setRegistrations] = useState<RegistrationMatch[]>();
+  const [submission, setSubmission] = useState(false);
   const [matches, setMatches] = useState<FamilyMatch[]>();
   const [family, setFamily] = useState<FamilyDetail>();
   const [error, setError] = useState('');
@@ -42,6 +47,8 @@ export default function CmsEnrolment({ row, cms, remembered, busy }: {
       return;
     }
     setClearing(false);
+    setIntake(data.intake);
+    setRegistrations(data.registrations);
     setMatches(data.matches);
     setFamily(data.family);
   }, [key, version, cms]);
@@ -54,9 +61,25 @@ export default function CmsEnrolment({ row, cms, remembered, busy }: {
     event.preventDefault();
     const query = String(new FormData(event.currentTarget).get('query') ?? '').trim();
     setMatches(undefined);
-    void act({ kind: 'search', query });
+    setRegistrations(undefined);
+    void act(mode === 'cms' ? { kind: 'search', query } : { kind: 'wordpress', query, submission });
   }
 
+  const cards = (families: FamilyMatch[] = [], forms: RegistrationMatch[] = []) => <div className="grid gap-2 sm:grid-cols-2">
+    {families.map(match => <button className={box + ' text-left hover:border-blue-500 hover:bg-blue-50'}
+      key={match.id} onClick={() => act({ kind: 'open', familyId: match.id })}>
+      <span className="block text-xs font-bold text-blue-800">CMS family{match.reason && ' · ' + match.reason}</span>
+      <Identity family={match} /><span className="block font-semibold text-blue-700">View learners →</span>
+    </button>)}
+    {forms.map(item => <button key={item.formId + '/' + item.submissionId} disabled={!!item.blocked}
+      className={box + ' text-left enabled:hover:border-blue-500 enabled:hover:bg-blue-50'}
+      onClick={() => act({ kind: 'prepare', source: { formId: item.formId, submissionId: item.submissionId } })}>
+      <span className="block text-xs font-bold text-teal-800">WordPress #{item.submissionId}{item.reason && ' · ' + item.reason}</span>
+      <span className="block break-words font-bold">{item.name} {item.ending && ' · Phone ending ' + item.ending}</span>
+      <span className={'block break-words ' + muted}>{item.form} {item.date} · {item.learners.join(', ')}</span>
+      <span className={'block font-semibold ' + (item.blocked ? 'text-amber-900' : 'text-blue-700')}>{item.blocked || 'Review registration →'}</span>
+    </button>)}
+  </div>;
   const linked = family && (!draft || draft.familyId === family.id);
   return <section className="min-w-0 space-y-4" aria-label="CMS enrolment test">
     <div className="rounded-xl bg-blue-50 p-4 text-sm leading-relaxed text-blue-950">
@@ -71,24 +94,45 @@ export default function CmsEnrolment({ row, cms, remembered, busy }: {
         'Enrolled on staging'} · {draft.seats.filter(s => s.classId).length} of {draft.seats.length} placed</span>
       <button className={link} onClick={() => act({ kind: 'open', familyId })}>Refresh status</button>
     </div>}
-    {!linked && !draft && <>
-      <div>
-        <h3 className={title}>1. Find a CMS family</h3>
-        <p className={muted}>Search by family, guardian or learner name, full guardian email, phone or WhatsApp number.</p>
+    {!linked && !draft && (intake ? <InvoiceIntake data={intake} submit={act}
+      cancel={() => { setError(''); setIntake(undefined); }} /> : <>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className={title}>1. Match this payment</h3>
+        <div className="flex flex-wrap gap-x-4">
+          <button className={link} onClick={() => {
+            setMatches(undefined); setRegistrations(undefined); setError(''); refresh();
+          }}>{busy === 'cms' && !suggestions ? 'Checking matches…' : 'Refresh matches'}</button>
+          <button className={link} onClick={() => act({ kind: 'prepare' })}>+ Create family</button>
+        </div>
       </div>
-      <form onSubmit={find} className="flex flex-wrap gap-2" autoComplete="off">
-        <input className={inputStyle + ' sm:flex-1'} type="search" name="query" required minLength={3} maxLength={100}
-          aria-label="Search CMS families" placeholder="Name, email or phone" onChange={() => setMatches(undefined)} />
-        <button className={actionStyle + ' flex items-center gap-2'}><FiSearch /> Find family</button>
+      {!matches && !registrations && suggestions && (suggestions.families.length || suggestions.registrations.length ?
+        <div className="space-y-2"><p className={muted}>Suggested matches · Check the guardian and learners before you enrol.</p>
+          {cards(suggestions.families, suggestions.registrations)}</div> :
+        <p className={muted}>No automatic match found. Search before creating a family.</p>)}
+      {suggestions?.notice && <p className={alert}>{suggestions.notice}</p>}
+      <div className="flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1">
+        {(['cms', 'wordpress'] as const).map(tab => <button key={tab} aria-pressed={tab === mode}
+          className={'min-h-10 flex-1 rounded-md px-3 font-semibold ' + (mode === tab ? 'bg-white text-blue-800 shadow-sm' : 'text-slate-700')}
+          onClick={() => { setMode(tab); setError(''); setMatches(undefined); setRegistrations(undefined); }}>
+          {tab === 'cms' ? 'Find existing family' : 'Import from WordPress'}</button>)}
+      </div>
+      {mode === 'cms' ? <p className={muted}>Search by family, guardian or learner name, full guardian email, phone or WhatsApp number.</p> :
+        <div className="space-y-2">
+          <p className={muted}>Automatic checks cover up to 10 recent registrations. Search by name, email, phone or submission ID. Only the search you enter goes to WordPress.</p>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={submission}
+            onChange={e => { setSubmission(e.target.checked); setRegistrations(undefined); }} />Search by submission ID</label>
+        </div>}
+      <form key={mode + submission} onSubmit={find} className="flex flex-wrap gap-2" autoComplete="off">
+        <input className={inputStyle + ' sm:flex-1'} type="search" name="query" required minLength={mode === 'wordpress' && submission ? 1 : 3}
+          maxLength={100} aria-label={mode === 'cms' ? 'Search CMS families' : 'Search WordPress registrations'}
+          placeholder={mode === 'wordpress' && submission ? 'Submission ID' : 'Name, email or phone'}
+          onChange={() => { setMatches(undefined); setRegistrations(undefined); }} />
+        <button className={actionStyle + ' flex items-center gap-2'}><FiSearch /> {mode === 'cms' ? 'Find family' : 'Find registration'}</button>
       </form>
-      {matches && <div className="grid gap-2 sm:grid-cols-2">
-        {!matches.length && <p role="status" className={muted}>No active family matched. Try another name or contact.</p>}
-        {matches.map(match => <button className={box + ' text-left hover:border-blue-500 hover:bg-blue-50'}
-          key={match.id} onClick={() => act({ kind: 'open', familyId: match.id })}>
-          <Identity family={match} /><span className="block font-semibold text-blue-700">View learners →</span>
-        </button>)}
-      </div>}
-    </>}
+      {matches?.length === 0 && <p role="status" className={muted}>No active family matched. Try another contact or create a family above.</p>}
+      {registrations?.length === 0 && <p role="status" className={muted}>No registrations found. Check the contact or try the submission ID.</p>}
+      {(matches || registrations) && cards(matches, registrations)}
+    </>)}
     {linked && <>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
         <Identity family={family} />

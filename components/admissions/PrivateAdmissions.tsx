@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { FiArrowLeft, FiArrowRight, FiCheckCircle, FiSearch } from 'react-icons/fi';
 import { actionStyle, inputStyle } from '@/components/OperationalWorkspace';
-import { practiceRecord, practiceStep, scenarios, type PracticeEdit, type PrivatePayment } from '@/lib/zoho-admissions';
+import { practiceRecord, practiceStep, scenarios, type PracticeEdit, type PrivatePayment, type SuggestionSet } from '@/lib/zoho-admissions';
 import type { Invoice } from '@/lib/admissions-review';
 import InvoiceCase, { paymentAmount } from './InvoiceCase';
 import CmsEnrolment, { type CmsAction } from './CmsEnrolment';
@@ -42,6 +42,24 @@ export default function PrivateAdmissions({ rows, busy, remembered, lookup, save
   const [missing, setMissing] = useState(false);
   const section = useRef<HTMLDivElement>(null);
   const row = rows.find(item => item.caseKey === selection?.key);
+  const [suggestions, setSuggestions] = useState<Record<string, SuggestionSet>>({});
+  const requested = useRef(new Set<string>());
+  const [revision, setRevision] = useState(0);
+  function refresh(key: string) {
+    requested.current.delete(key);
+    setSuggestions(old => { const next = { ...old }; delete next[key]; return next; });
+    setRevision(v => v + 1);
+  }
+  useEffect(() => {
+    if (busy) return;
+    const candidates = row ? [row] : rows.slice(0, 25);
+    const keys = candidates.filter(r => !r.enrolment && !requested.current.has(r.caseKey)).map(r => r.caseKey);
+    if (!keys.length) return;
+    keys.forEach(key => requested.current.add(key));
+    void cms({ caseKey: keys[0], version: null, command: { kind: 'suggest', keys } }).then(data => {
+      if (data?.suggestions) setSuggestions(old => ({ ...old, ...data.suggestions }));
+    });
+  }, [busy, cms, row, rows, revision]);
   const sample = scenarios.find(item => item.journey === selection?.journey);
   useEffect(() => {
     if (!selection) return;
@@ -72,9 +90,14 @@ export default function PrivateAdmissions({ rows, busy, remembered, lookup, save
       {ordered.map(item => {
         const latest = item.records[0];
         const seats = item.enrolment?.seats;
+        const suggested = suggestions[item.caseKey];
+        const count = suggested && suggested.families.length + suggested.registrations.length;
         const scenario = scenarios.find(d => d.journey === latest?.journey);
         return <article key={item.caseKey} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-4">
           <Payment row={item} />
+          {!seats && suggested && <p className="text-sm font-semibold text-blue-800">
+            {count ? count + (count === 1 ? ' possible match' : ' possible matches') : 'Find or create family'}
+          </p>}
           {seats ? <div className="text-xs text-slate-600">
             <p className="font-semibold">{seats[0]?.enrollmentId ? 'Staging' : 'Previous simulation'} · {seats.filter(s => s.classId).length} of {seats.length} placed</p>
             {remembered && <p className="mt-1">Saved {savedAt(lastChange(item))}</p>}
@@ -115,7 +138,7 @@ export default function PrivateAdmissions({ rows, busy, remembered, lookup, save
       <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-4">
         <Payment row={payment} />
       </div>
-      {!selection.examples ? <CmsEnrolment key={payment.caseKey} row={payment} cms={cms} busy={busy} remembered={remembered} /> : <>
+      {!selection.examples ? <CmsEnrolment key={payment.caseKey} row={payment} suggestions={suggestions[payment.caseKey]} refresh={() => refresh(payment.caseKey)} cms={cms} busy={busy} remembered={remembered} /> : <>
       <div className="rounded-xl bg-blue-50 px-4 py-3 text-sm leading-relaxed text-blue-950">
         <p>Only the payment above is real. Families, placements, WhatsApp replies and emails are simulated.</p>
         <p role="status" className="mt-1 font-semibold">{!remembered ? 'Progress lasts for this private session.' :

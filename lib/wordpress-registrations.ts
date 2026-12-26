@@ -4,6 +4,8 @@ type RegistrationSearchParams = {
   submissionId?: string | null;
   formId?: string | null;
   query?: string | null;
+  recentFormIds?: string[];
+  signal?: AbortSignal;
 };
 
 type FluentFormSubmissionCandidate = {
@@ -20,6 +22,8 @@ export type ExternalRegistrationChild = {
   dateOfBirth?: string | null;
   courseId?: string | null;
   courseName?: string | null;
+  sourceOptionText?: string | null;
+  batchNumber?: number | null;
   priceType?: string | null;
   priceAmount?: number | null;
 };
@@ -86,14 +90,15 @@ export function extractFluentFormSubmissionCandidates(data: unknown): FluentForm
   });
 }
 
-async function searchFluentFormSubmissionCandidates(query: string, searchEndpoint: string) {
+async function searchFluentFormSubmissionCandidates(query: string, searchEndpoint: string, signal?: AbortSignal) {
   const url = new URL(`${getWordPressBaseUrl(searchEndpoint)}/wp-json/fluentform/v1/submissions/all`);
-  url.searchParams.set('search', query);
+  if (query) url.searchParams.set('search', query);
   url.searchParams.set('per_page', '20');
   url.searchParams.set('page', '1');
 
   const response = await fetch(url, {
     headers: getAuthorizationHeaders(),
+    ...(signal && { signal }),
     cache: 'no-store',
   });
   const data = await response.json().catch(() => ({}));
@@ -110,7 +115,7 @@ async function searchFluentFormSubmissionCandidates(query: string, searchEndpoin
 
 async function searchNormalizedEndpoint(
   endpoint: string,
-  params: Omit<RegistrationSearchParams, 'query'>
+  params: Omit<RegistrationSearchParams, 'query' | 'signal' | 'recentFormIds'>, signal?: AbortSignal
 ) {
   const url = new URL(endpoint);
   Object.entries(params).forEach(([key, value]) => {
@@ -119,6 +124,7 @@ async function searchNormalizedEndpoint(
 
   const response = await fetch(url, {
     headers: getAuthorizationHeaders(),
+    ...(signal && { signal }),
     cache: 'no-store',
   });
   const data = await response.json().catch(() => ({}));
@@ -138,11 +144,11 @@ export async function searchExternalRegistrations(params: RegistrationSearchPara
     throw new Error('WordPress registration search endpoint is not configured');
   }
 
-  if (!params.query) {
-    return searchNormalizedEndpoint(endpoint, params);
-  }
+  const { signal, query, recentFormIds, ...lookup } = params;
+  if (!query && !recentFormIds) return searchNormalizedEndpoint(endpoint, lookup, signal);
 
-  const candidates = await searchFluentFormSubmissionCandidates(params.query, endpoint);
+  const found = await searchFluentFormSubmissionCandidates(query || '', endpoint, signal);
+  const candidates = recentFormIds ? found.filter(c => recentFormIds.includes(c.formId)).slice(0, 10) : found;
   const results: ExternalRegistrationResult[] = [];
 
   for (let index = 0; index < candidates.length; index += 5) {
@@ -150,7 +156,7 @@ export async function searchExternalRegistrations(params: RegistrationSearchPara
     const batchResults = await Promise.allSettled(batch.map((candidate) => searchNormalizedEndpoint(endpoint, {
       submissionId: candidate.id,
       formId: candidate.formId,
-    })));
+    }, signal)));
     batchResults.forEach((result) => {
       if (result.status === 'fulfilled') results.push(...result.value);
     });

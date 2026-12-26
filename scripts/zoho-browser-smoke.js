@@ -19,6 +19,11 @@ module.exports = async function zohoSmoke({ actorId, admin, superPage: page, bas
       capacity: 8, students: [], slot: 'Morning', schedule: 'Saturday 10 am WAT' } } } });
   await db.pricingConfig.upsert({ where: { priceType: 'FULL_PRICE' }, update: { isActive: true },
     create: { priceType: 'FULL_PRICE', label: 'Standard', amount: 40000, description: 'Test' } });
+  await db.fluentFormMapping.create({ data: { formId: '823', formName: 'Weekend registration', programId: program.id,
+    paidTag: 'unused', optionMappings: { create: { sourceOptionText: 'Saturday', batchNumber: 1 } } } });
+  const registration = { sourceFormId: '823', sourceSubmissionId: '325', parentFirstName: 'Tola', parentLastName: 'Daramola',
+    parentEmail: 'tola@example.invalid', parentPhone: '08031234455', children: [{ firstName: 'Wale', lastName: 'Daramola',
+      sourceOptionText: 'Saturday', courseName: 'Python 102' }] };
   const counts = () => Promise.all([db.admissionsRehearsal.count(), db.family.count(), db.student.count(),
     db.programEnrollment.count(), db.emailLog.count(), db.class.count()]);
   const before = await counts();
@@ -58,6 +63,12 @@ module.exports = async function zohoSmoke({ actorId, admin, superPage: page, bas
   assert.equal(process.env.EMAIL_PROVIDER, 'disabled');
   const messages = [];
   const sink = require('node:http').createServer(async (req, res) => {
+    if (req.method === 'GET') {
+      assert.doesNotMatch(req.url, /Daramola|TEST-0|Demo|CAD/i);
+      const body = req.url.includes('/submissions/all') ? { data: [{ id: 325, form_id: 823 }] } : { results: [registration] };
+      res.end(JSON.stringify(body));
+      return;
+    }
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     messages.push(JSON.parse(Buffer.concat(chunks).toString()));
@@ -73,9 +84,10 @@ module.exports = async function zohoSmoke({ actorId, admin, superPage: page, bas
   const { cmsAdmissions } = require('../lib/zoho-cms-admissions.ts');
   unregister();
   process.env = previousEnv;
-  const sample = { id: '310', caseKey: 'new-payment', records: [], number: 'TEST-02', payer: 'Demo payer',
+  const sample = { id: '310', caseKey: 'new-payment', records: [], number: 'TEST-02', payer: 'Daramola Tola',
     currency: 'CAD', total: 450, paymentDate: '2026-12-01' };
   const old = { ...sample, id: '120', caseKey: 'old-payment', records: [], number: 'TEST-01', currency: 'NGN', total: 60000 };
+  const manual = { ...sample, id: '311', caseKey: 'manual', number: 'TEST-03', records: [], payer: 'Ife Ada' };
   let view = null, needsResume = false;
   const fixture = async route => {
     if (route.request().method() === 'GET') return route.fulfill({ json: needsResume ? { view: null, resumable: true } : { view } });
@@ -100,10 +112,22 @@ module.exports = async function zohoSmoke({ actorId, admin, superPage: page, bas
     if (action === 'sync') view = { ...view, rows: view.rows.length ? view.rows : [sample], checked: now, nextCheck: now + 60000 };
     if (action === 'practice') editPractice(view.rows, data);
     if (action === 'cms') {
-      const { result } = await cmsAdmissions(view.rows, data, actorId);
-      return route.fulfill({ json: { view, directory: result } });
+      const env = process.env;
+      process.env = { ...env, WORDPRESS_BASE_URL: 'http://127.0.0.1:' + sink.address().port,
+        WORDPRESS_CONFIRMED_REGISTRATIONS_ENDPOINT: '', WORDPRESS_API_USER: '', WORDPRESS_API_PASSWORD: '' };
+      try {
+        const { result } = await cmsAdmissions(view.rows, data, actorId);
+        return route.fulfill({ json: { view, directory: result } });
+      } catch (err) {
+        console.error(err);
+        return route.fulfill({ status: 409, json: { error: err.message, view } });
+      } finally { process.env = env; }
     }
     if (action === 'disconnect') view = null;
+    if (action === 'lookup' && data.number === manual.number) {
+      view.rows.unshift(manual);
+      return route.fulfill({ json: { view, foundKey: manual.caseKey } });
+    }
     if (action === 'lookup' && data.number === old.number) {
       view.rows = [old, ...view.rows.filter(row => row.id !== old.id)];
       return route.fulfill({ json: { view, foundKey: old.caseKey } });
@@ -149,6 +173,11 @@ module.exports = async function zohoSmoke({ actorId, admin, superPage: page, bas
     await page.getByText('TEST-02').waitFor();
     await capture('zoho-result-mobile');
     await click('Open Admissions');
+    await page.getByText('CMS family · Same name').waitFor();
+    await page.getByText(/WordPress #325/).waitFor();
+    await click('Refresh matches');
+    await page.getByText(/WordPress #325/).waitFor();
+    await capture('invoice-matches-mobile');
     await page.getByLabel('Search CMS families').fill('Daramola');
     await click('Find family');
     await click(/Daramola Family/);
@@ -215,6 +244,39 @@ module.exports = async function zohoSmoke({ actorId, admin, superPage: page, bas
     await page.getByLabel('Use an earlier paid invoice').fill('TEST-01');
     await click('Find invoice');
     await page.getByText(/TEST-01 · NGN 60,000.00/).waitFor();
+    await click('Import from WordPress');
+    await page.getByLabel('Search by submission ID').check();
+    await page.getByLabel('Search WordPress registrations').fill('325');
+    await click('Find registration');
+    await click(/Review registration/);
+    await page.getByLabel(/I verified the guardian/).check();
+    await capture('invoice-wordpress');
+    await click('Import and enrol');
+    await page.getByLabel('Class for Wale Daramola').waitFor();
+    assert.equal(await db.confirmedRegistrationImport.count({ where: { programId: program.id } }), 1);
+    after[1]++; after[2]++; after[3]++;
+    assert.deepEqual(await counts(), after);
+    await click('All private invoices');
+    await page.getByLabel('Use an earlier paid invoice').fill('TEST-03');
+    await click('Find invoice');
+    await click('+ Create family');
+    await page.getByLabel('Guardian first name').fill('Ife');
+    await page.getByLabel('Guardian last name').fill('Ada');
+    await page.getByLabel('Guardian email', { exact: true }).fill('ife@example.invalid');
+    await page.locator('input[type=tel]').first().fill('08034567892');
+    await page.getByLabel('Learner 1 first name').fill('Ola');
+    await page.getByLabel('Learner 1 last name').fill('Ada');
+    await page.getByLabel('Learner 1 course').selectOption(course.id);
+    await page.getByLabel(/I verified the guardian/).check();
+    await capture('invoice-new-family');
+    await click('Create family and enrol');
+    await page.getByLabel('Class for Ola Ada').waitFor();
+    after[1]++; after[2]++; after[3]++;
+    assert.deepEqual(await counts(), after);
+    assert.equal(messages.length, 2);
+    await click('All private invoices');
+    await page.getByLabel('Use an earlier paid invoice').fill('TEST-01');
+    await click('Find invoice');
     await click('Sample exercises');
     await capture('zoho-scenarios');
     await click(/Returning parent/);
@@ -288,16 +350,17 @@ module.exports = async function zohoSmoke({ actorId, admin, superPage: page, bas
     sink.close();
     await require('../lib/prisma.ts').prisma.$disconnect();
     const ids = (await db.programEnrollment.findMany({ where: { programId: program.id } })).map(e => e.id);
-    await db.accessEvent.deleteMany({ where: { targetId: { in: ids } } });
+    const familyIds = [family.id, old.enrolment?.familyId, manual.enrolment?.familyId].filter(Boolean);
+    await db.accessEvent.deleteMany({ where: { targetId: { in: [...ids, ...familyIds] } } });
     await db.emailLog.deleteMany({ where: { enrollmentId: { in: ids } } });
     await db.program.delete({ where: { id: program.id } });
     await db.course.delete({ where: { id: course.id } });
-    await db.student.deleteMany({ where: { familyId: family.id } });
-    await db.family.delete({ where: { id: family.id } });
+    await db.student.deleteMany({ where: { familyId: { in: familyIds } } });
+    await db.family.deleteMany({ where: { id: { in: familyIds } } });
     page.off('request', check);
     await page.unroute(url, fixture);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(base + '/?tab=dashboard');
   }
-  console.log('PASS  Zoho staging waitlist, sibling placements, two class emails to local receiver, resume, four samples and disconnect');
+  console.log('PASS  Zoho matches, new family, WordPress import, staging waitlist, sibling placements, two class emails to local receiver, resume, four samples and disconnect');
 };

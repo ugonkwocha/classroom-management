@@ -15,7 +15,30 @@ export type PrivateEnrolment = {
   // No enrollmentId means an older simulation. It cannot place or email.
   seats: { enrollmentId?: string; studentId: string; courseId: string; classId: string | null }[];
 };
+export type RegistrationRef = { formId: string; submissionId: string };
+export type RegistrationMatch = RegistrationRef & {
+  name: string; ending: string; form: string; date: string; learners: string[]; reason?: string; blocked?: string;
+};
+export type SuggestionSet = { families: FamilyMatch[]; registrations: RegistrationMatch[]; notice?: string };
+export type PersonInput = { firstName: string; lastName: string; email?: string };
+export type NewGuardian = PersonInput & { phone: string; phoneCountryCode: string; whatsapp?: unknown };
+export type Intake = {
+  options: FamilyDetail['options'];
+  registration?: RegistrationRef & {
+    revision: string; guardian: NewGuardian; children: (PersonInput & { courseId?: string; courseName?: string })[];
+    existing: (FamilyMatch & { students: { id: string; name: string }[] })[];
+  };
+};
+export type IntakeCommand = {
+  kind: 'intake'; confirmed: true; staging: true; programId: string; batch: number;
+  guardian: NewGuardian; children: (PersonInput & { courseId: string; existingStudentId?: string })[];
+  source?: RegistrationRef & { revision: string; familyId?: string };
+};
 export type CmsCommand =
+  | { kind: 'suggest'; keys: string[] }
+  | { kind: 'wordpress'; query: string; submission: boolean }
+  | { kind: 'prepare'; source?: RegistrationRef }
+  | IntakeCommand
   | { kind: 'search'; query: string }
   | { kind: 'open'; familyId: string }
   | { kind: 'enrol'; familyId: string; guardianId: string; programId: string; batch: number;
@@ -23,7 +46,7 @@ export type CmsCommand =
   | { kind: 'place'; studentId: string; classId: string; recipients: string[] }
   | { kind: 'clear' };
 export type CmsRequest = { caseKey: string; version: string | null; command: CmsCommand };
-export type FamilyMatch = { id: string; name: string; guardian: string; ending: string };
+export type FamilyMatch = { id: string; name: string; guardian: string; ending: string; reason?: string };
 export type GroupChoice = {
   id: string; name: string; schedule: string; courseId: string; course: string;
   available: number; template: boolean;
@@ -33,7 +56,9 @@ export type FamilyDetail = FamilyMatch & {
   options: { programId: string; program: string; batch: number; groups: GroupChoice[];
     assigned: string[]; waitlisted: string[] }[];
 };
-export type CmsResult = { matches?: FamilyMatch[]; family?: FamilyDetail; error?: string };
+export type CmsResult = {
+  suggestions?: Record<string, SuggestionSet>; registrations?: RegistrationMatch[]; intake?: Intake;
+  matches?: FamilyMatch[]; family?: FamilyDetail; error?: string };
 export type PrivatePayment = {
   id: string;
   number: string;

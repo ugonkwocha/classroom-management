@@ -320,6 +320,147 @@ describe.skipIf(process.env.ZOHO_INTEGRATION_TESTS !== '1')('Remembered private 
     expect(send).not.toHaveBeenCalled();
   });
 
+  it('ranks reversed names, optional contacts and previous customers without exporting identifiers or assigning anyone', async () => {
+    const { familyId, enrol } = await directory();
+    await connect();
+    const { view } = await status();
+    const one = { ...previous, customer_id: '76543567231654821', customer_name: 'Valid' + counter + ' Jane' };
+    const two = { ...paid, customer_id: one.customer_id, customer_name: 'Alternate name',
+      customer_email: 'private' + counter + '@example.invalid', customer_phone: '08011233445' };
+    returns({ code: 0, invoices: [one, two] });
+    const result = await (await post({ action: 'lookup', started: view.started, number: previous.invoice_number })).json();
+    const [a, b] = result.view.rows;
+    expect(JSON.stringify(result)).not.toMatch(/76543567231654821|08011233445|@example.invalid/);
+    const before = await sharedSnapshot();
+    const suggestions = await (await cms(a.caseKey, { kind: 'suggest', keys: [a.caseKey, b.caseKey] })).json();
+    expect(suggestions.directory.suggestions[a.caseKey].families[0]).toMatchObject({ id: familyId, reason: 'Same name' });
+    expect(suggestions.directory.suggestions[b.caseKey].families[0]).toMatchObject({ id: familyId, reason: 'Same email' });
+    expect(await sharedSnapshot()).toEqual(before);
+    expect((await cms(a.caseKey, enrol)).status).toBe(200);
+    const again = await (await cms(b.caseKey, { kind: 'suggest', keys: [b.caseKey] })).json();
+    expect(again.directory.suggestions[b.caseKey].families[0]).toMatchObject({ id: familyId,
+      reason: 'Previous enrolment for this Zoho customer' });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('creates a family with siblings once, validates contacts and rolls back invalid courses', async () => {
+    const { group, guardianId } = await directory();
+    const [a, b] = await paidRows();
+    const guardian = { firstName: 'New', lastName: 'House', phone: '08034567812', phoneCountryCode: 'NG', email: 'new@example.invalid',
+      whatsapp: { sameAsPhone: true, number: '', countryCode: 'NG', consentFor: null } };
+    const children = ['One', 'Two'].map(firstName => ({ firstName, lastName: 'House', courseId: group.courseId }));
+    const create = { kind: 'intake', guardian, children, confirmed: true, staging: true, programId: group.programId, batch: 1 };
+    const before = await sharedSnapshot();
+    for (const invalid of [{ confirmed: false }, { guardian: { ...guardian, phone: '' } },
+      { guardian: { ...guardian, email: 'private' + counter + '@example.invalid' } },
+      { children: [children[0], children[0]] }, { children: [children[0], { ...children[1], courseId: 'missing' }] },
+      { children: [{ ...children[0], existingStudentId: guardianId }] }]) {
+      expect((await cms(a.caseKey, { ...create, ...invalid })).status).toBe(409);
+    }
+    expect(await sharedSnapshot()).toEqual(before);
+    const response = await cms(a.caseKey, create);
+    expect(response.status).toBe(200);
+    const draft = (await response.json()).view.rows[0].enrolment;
+    expect(draft.seats).toHaveLength(2);
+    const primary = await prisma.parentGuardian.findUniqueOrThrow({ where: { id: draft.guardianId }, include: { whatsapp: true } });
+    expect(primary).toMatchObject({ phoneNormalized: '2348034567812', whatsapp: { sameAsPhone: true, consentedAt: null } });
+    expect((await cms(b.caseKey, create)).status).toBe(409);
+    expect((await signBackIn())[0].enrolment).toEqual(draft);
+    expect(await prisma.enrollmentPaymentRecord.count({ where: { familyId: draft.familyId } })).toBe(2);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('searches WordPress with staff input only, rechecks mappings and imports into one payment history', async () => {
+    vi.stubEnv('WORDPRESS_BASE_URL', 'https://wp.example.invalid');
+    vi.stubEnv('WORDPRESS_CONFIRMED_REGISTRATIONS_ENDPOINT', '');
+    const { group } = await directory();
+    const [a, b] = await paidRows();
+    const mapping = await prisma.fluentFormMapping.create({ data: { formId: '912', programId: group.programId,
+      formName: 'Camp form', paidTag: 'unused', optionMappings: { create: { sourceOptionText: 'Monday', batchNumber: 1 } } } });
+    const registration = { sourceFormId: '912', sourceSubmissionId: '114', parentFirstName: 'Earlier', parentLastName: 'Payer',
+      parentEmail: 'parent114@example.invalid', parentPhone: '08081234231', children: [
+        { firstName: 'Child', lastName: 'Payer', courseName: 'Code', sourceOptionText: 'Monday' }],
+      rawPayload: { hidden: 'do-not-expose' } };
+    const source = { formId: '912', submissionId: '114' };
+    const payload = { results: [registration] };
+    const before = await sharedSnapshot();
+    returns({ data: [{ id: 114, form_id: 912 }] }); returns(payload);
+    const automatic = await (await cms(a.caseKey, { kind: 'suggest', keys: [a.caseKey] })).json();
+    expect(automatic.directory.suggestions[a.caseKey].registrations).toMatchObject([{ ...source, reason: 'Same name' }]);
+    expect(JSON.stringify(automatic.directory)).not.toMatch(/do-not-expose|parent114|08081234231/);
+    for (const [url] of stub.mock.calls.slice(-2)) expect(String(url)).not.toMatch(/Earlier|Payer|OLD-1|search=/);
+    returns(payload);
+    const manual = await (await cms(a.caseKey, { kind: 'wordpress', query: '114', submission: true })).json();
+    expect(manual.directory.registrations[0]).toMatchObject(source);
+    expect(String(stub.mock.calls.at(-1)[0])).toContain('submissionId=114');
+    returns(payload);
+    const review = await (await cms(a.caseKey, { kind: 'prepare', source })).json();
+    expect(review.directory.intake.options).toHaveLength(1);
+    expect(JSON.stringify(review)).not.toContain('do-not-expose');
+    const { revision, guardian, children } = review.directory.intake.registration;
+    const cmd = { kind: 'intake', staging: true, confirmed: true, source: { ...source, revision }, guardian,
+      children: [{ ...children[0], courseId: group.courseId }], programId: group.programId, batch: 1 };
+    returns({ results: [{ ...registration, parentPhone: '08081234232' }] });
+    expect((await cms(a.caseKey, cmd)).status).toBe(409);
+    returns(payload);
+    expect((await cms(a.caseKey, { ...cmd, batch: 2 })).status).toBe(409);
+    expect(await sharedSnapshot()).toEqual(before);
+    returns(payload);
+    const response = await cms(a.caseKey, cmd);
+    expect(response.status).toBe(200);
+    const draft = (await response.json()).view.rows[0].enrolment;
+    const imported = await prisma.confirmedRegistrationImport.findFirstOrThrow({ where: { formMappingId: mapping.id },
+      include: { paymentRecords: true, children: true, activityLogs: true } });
+    const enrollmentId = draft.seats[0].enrollmentId;
+    expect(imported).toMatchObject({ familyId: draft.familyId, crmSyncStatus: 'SKIPPED', confirmedAmount: 60000,
+      children: [{ enrollmentId, courseId: group.courseId }], paymentRecords: [{ enrollmentId, source: 'FLUENT_FORM_IMPORT',
+        crmSyncStatus: 'SKIPPED', amountConfirmed: 60000 }], activityLogs: [{ action: 'IMPORT_CREATED' }] });
+    expect(JSON.stringify(imported)).not.toMatch(/do-not-expose|OLD-1|NEW-2/);
+    returns(payload);
+    expect((await cms(b.caseKey, cmd)).status).toBe(409);
+    expect(await prisma.enrollmentPaymentRecord.count({ where: { enrollmentId } })).toBe(1);
+    expect(send).not.toHaveBeenCalled();
+    await prisma.fluentFormMapping.delete({ where: { id: mapping.id } });
+  });
+
+  it('requires explicit family and learner selection when a WordPress contact already exists', async () => {
+    vi.stubEnv('WORDPRESS_BASE_URL', 'https://wp.example.invalid');
+    const { familyId, guardianId, seats, group } = await directory();
+    await prisma.parentGuardian.update({ where: { id: guardianId }, data: {
+      email: 'unique@example.invalid', emailNormalized: 'unique@example.invalid', phone: '+2348032914542',
+      phoneNormalized: '2348032914542', phoneCountryCode: 'NG' } });
+    const mapping = await prisma.fluentFormMapping.create({ data: { formId: '847', programId: group.programId,
+      formName: 'Club', paidTag: 'unused', optionMappings: { create: { sourceOptionText: 'Monday', batchNumber: 1 } } } });
+    const [a] = await paidRows();
+    const first = await prisma.student.findUniqueOrThrow({ where: { id: seats[0].studentId } });
+    const live = { results: [{ sourceFormId: '847', sourceSubmissionId: '224', parentEmail: 'unique@example.invalid',
+      parentFirstName: 'Jane', parentLastName: 'Valid', parentPhone: '08032914542',
+      children: [{ firstName: first.firstName, lastName: first.lastName, sourceOptionText: 'Monday' }] }] };
+    const ref = { formId: '847', submissionId: '224' };
+    returns(live);
+    const preview = await (await cms(a.caseKey, { kind: 'prepare', source: ref })).json();
+    const { revision, guardian, children, existing } = preview.directory.intake.registration;
+    expect(existing.map(f => f.id)).toEqual([familyId]);
+    const source = { ...ref, revision, familyId };
+    const child = { ...children[0], courseId: group.courseId, existingStudentId: first.id };
+    const cmd = { kind: 'intake', confirmed: true, staging: true, source, guardian, children: [child],
+      programId: group.programId, batch: 1 };
+    const before = await sharedSnapshot();
+    for (const change of [{ source: { ...source, familyId: '' } }, { source: { ...source, familyId: 'foreign' } },
+      { children: [{ ...child, existingStudentId: '' }] }, { children: [{ ...child, existingStudentId: seats[1].studentId }] }]) {
+      returns(live);
+      expect((await cms(a.caseKey, { ...cmd, ...change })).status).toBe(409);
+    }
+    expect(await sharedSnapshot()).toEqual(before);
+    returns(live);
+    const response = await cms(a.caseKey, cmd);
+    expect(response.status).toBe(200);
+    expect((await response.json()).view.rows[0].enrolment).toMatchObject({ familyId, seats: [{ studentId: first.id }] });
+    expect(await prisma.student.count({ where: { familyId } })).toBe(2);
+    expect(send).not.toHaveBeenCalled();
+    await prisma.fluentFormMapping.delete({ where: { id: mapping.id } });
+  });
+
   it('rechecks family, course, batch, roster and capacity when saving, including across invoices', async () => {
     const { enrol, place, seats, group, familyId, guardianId } = await directory();
     const [old, fresh] = await paidRows();
