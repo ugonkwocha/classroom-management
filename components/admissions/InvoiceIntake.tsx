@@ -29,7 +29,8 @@ function NameFields({ label, value, update }: {
   </div>;
 }
 
-export default function InvoiceIntake({ data, invoice, submit, cancel }: {
+export default function InvoiceIntake({ data, invoice, submit, cancel, canEnrol = true }: {
+  canEnrol?: boolean;
   data: Intake; invoice: InvoiceAmount; submit: (command: IntakeCommand) => void; cancel: () => void;
 }) {
   const { registration: source, options } = data;
@@ -52,7 +53,7 @@ export default function InvoiceIntake({ data, invoice, submit, cancel }: {
   const plan = pricePlan(invoice, data.prices, children.map(c => c.priceType));
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!option || !confirmed || !plan.matches) return;
+    if (!canEnrol || !option || !confirmed || !plan.matches) return;
     submit({ kind: 'intake', confirmed: true, staging: true, programId: option.programId, batch: option.batch,
       guardian: { ...guardian, whatsapp: whatsappPayload(whatsapp, guardian) },
       children: children.map((c, i) => ({
@@ -147,7 +148,7 @@ export default function InvoiceIntake({ data, invoice, submit, cancel }: {
       <p className={note}>One payment covers all selected learners. Class email is sent only when you place each learner.</p>
       <label className="flex items-start gap-2"><input type="checkbox" className="mt-1 h-4 w-4 shrink-0" checked={confirmed}
         onChange={e => setConfirmed(e.target.checked)} />I verified the guardian, learners and courses against this payment.</label>
-      <button className={actionStyle} disabled={!confirmed || !plan.matches || !option || (!!source?.existing.length && !family)}>
+      <button className={actionStyle} disabled={!canEnrol || !confirmed || !plan.matches || !option || (!!source?.existing.length && !family)}>
         {source ? 'Import and enrol' : 'Create family and enrol'}</button>
     </>}
   </form>;

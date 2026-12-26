@@ -4,6 +4,9 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { refreshTrial, startTrial, syncTrial, verifyOrganization } from '@/lib/zoho-invoice-trial';
 import { GET, POST } from '@/app/api/portal/admissions/zoho/route';
 
+// The isolated one-hour client suite has no central connection. Full
+// transfer, sync and permissions are exercised by the PostgreSQL suite.
+vi.mock('@/lib/prisma', () => ({ default: { admissionsInvoiceConnection: { count: async () => 0 } } }));
 const user = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/auth', () => ({ AUTH_COOKIE_NAME: 'academy_session', getActiveSessionUser: user }));
 // Exercise the real ID check with a fictional organisation instead of recording the owner's ID.

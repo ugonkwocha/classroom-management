@@ -6,6 +6,7 @@ import { actionStyle, inputStyle } from '@/components/OperationalWorkspace';
 import { fetchWithAuth } from '@/lib/fetch-with-auth';
 import type { ConfirmationView, TrialView } from '@/lib/zoho-invoice-trial';
 import type { CmsRequest, CmsResult } from '@/lib/zoho-admissions';
+import { connectionEndpoint } from '@/lib/admissions-connection';
 import PrivateAdmissions from './PrivateAdmissions';
 
 const endpoint = '/api/portal/admissions/zoho';
@@ -15,7 +16,7 @@ const muted = 'text-sm leading-6 text-slate-600';
 const panel = 'space-y-4 rounded-2xl border border-slate-200 bg-white p-4 sm:p-6';
 const external = 'font-semibold text-blue-700 underline';
 
-export default function ZohoTest() {
+export default function ZohoTest({ refreshAccess }: { refreshAccess: () => Promise<unknown> }) {
   const [view, setView] = useState<TrialView | ConfirmationView | null>();
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -106,6 +107,25 @@ export default function ZohoTest() {
     return () => clearInterval(id);
   }, [view, error, run]);
 
+  async function activate(shared: boolean) {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy('activate');
+    setError('');
+    try {
+      const response = await fetchWithAuth(connectionEndpoint, { method: 'POST', body: JSON.stringify({
+        action: 'activate', confirmed: true, shared,
+      }) });
+      if (!response.ok) throw new Error();
+      await refreshAccess();
+    } catch {
+      setError('Could not confirm the change. Reload Admissions to check the connection before trying again.');
+    } finally {
+      pending.current = false;
+      setBusy('');
+    }
+  }
+
   function connect(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -186,6 +206,15 @@ export default function ZohoTest() {
               'Session ends at ' + time(view.expiresAt)}</p></div>
           <Disconnect remembered={!!view.remembered} busy={!!busy} clear={() => run('disconnect')} />
         </div>
+        {view.remembered && <div className="space-y-3 rounded-xl border border-blue-200 bg-blue-50 p-4 text-blue-950">
+          <h3 className="font-bold">Keep checking for payments when you sign out</h3>
+          <p>Move this test business and saved progress to encrypted server storage. Shared mode gives Admissions admins and Customer Support access to paid invoice numbers, payer names, amounts and enrolment progress. Only you can manage the connection or look up older invoices.</p>
+          <div className="flex flex-wrap gap-3">
+            <button className={actionStyle} disabled={!!busy} onClick={() => activate(true)}>Enable shared mode</button>
+            <button className="rounded-lg border border-blue-300 bg-white px-3 py-2 font-semibold" disabled={!!busy}
+              onClick={() => activate(false)}>Enable background checks privately</button>
+          </div>
+        </div>}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 p-4">
           <div><p role="status" className="font-bold">{busy === 'sync' ? 'Checking Zoho…' : error ? 'Check paused · Last results shown' : 'Watching for payments'}</p>
             <p className={muted}>Started {time(view.started)} · Last checked {time(view.checked)}</p>

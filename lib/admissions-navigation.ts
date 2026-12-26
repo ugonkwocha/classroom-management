@@ -3,11 +3,11 @@ import { hasPermission, PERMISSIONS as P } from './permissions';
 
 // These are views of one workspace. Trial links never confer access to a real
 // invoice, payment operation or the administrator's academy-wide register.
-export function admissionsView(role: UserRole, requested: string | null, trials: boolean) {
+export function admissionsView(role: UserRole, requested: string | null, trials: boolean, connected = false) {
   if (!hasPermission(role, P.MANAGE_ADMISSIONS)) return null;
   const admin = hasPermission(role, P.READ_ENROLLMENTS);
   if (trials && requested === 'paid') return 'paid';
-  if (trials && role === 'SUPERADMIN' && (!requested || requested === 'zoho')) return 'zoho';
+  if (trials && (role === 'SUPERADMIN' || connected) && (!requested || requested === 'zoho')) return 'zoho';
   if (requested === 'enrollments' || requested === 'waitlist') return requested;
   if (admin && requested === 'history' && hasPermission(role, P.READ_CONFIRMED_REGISTRATIONS)) return 'history';
   if (admin && requested === 'wordpress' && hasPermission(role, P.IMPORT_CONFIRMED_REGISTRATION)) return 'wordpress';

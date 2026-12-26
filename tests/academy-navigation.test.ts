@@ -54,6 +54,10 @@ describe('unified Admissions', () => {
     expect(admissionsView('SUPERADMIN', null, true)).toBe('zoho');
     expect(admissionsView('SUPERADMIN', 'zoho', false)).toBe('families');
     expect(admissionsView('ADMIN', 'zoho', true)).toBe('families');
+    expect(admissionsView('ADMIN', 'zoho', true, true)).toBe('zoho');
+    expect(admissionsView('CUSTOMER_SUPPORT', null, true, true)).toBe('zoho');
+    expect(admissionsView('CUSTOMER_SUPPORT', 'zoho', false, true)).toBe('families');
+    expect(admissionsView('SUPERVISOR', 'zoho', true, true)).toBeNull();
     expect(admissionsView('CUSTOMER_SUPPORT', 'zoho', true)).toBe('families');
     for (const role of ['SUPERADMIN', 'ADMIN', 'CUSTOMER_SUPPORT'] as const) {
       expect(admissionsView(role, 'paid', false)).toBe('families');

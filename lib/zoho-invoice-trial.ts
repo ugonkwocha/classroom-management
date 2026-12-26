@@ -327,6 +327,7 @@ export async function refreshTrial(trial: Trial, requestedNumber?: string, resto
   const checked = Date.now();
   return {
     view: { ...trial.view, rows, checked, nextCheck: checked + interval(pages) },
+    pages,
     foundKey: matches.length === 1 ? rows.find(row => row.id === matches[0].id)?.caseKey : undefined,
   };
 }

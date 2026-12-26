@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
+import prisma from '@/lib/prisma';
 import { AUTH_COOKIE_NAME, getActiveSessionUser } from '@/lib/auth';
 import { reviewEnabled } from '@/lib/admissions-review-environment';
 import { rateLimit } from '@/lib/rate-limit';
@@ -43,6 +44,11 @@ async function run(request: NextRequest) {
   if (!actor || !cookie) return reply({ error: 'Sign in again.' }, 401);
   if (actor.role !== 'SUPERADMIN' || request.headers.has('authorization')) return reply({ error: 'Access denied.' }, 403);
   const key = digest(actor.userId + ':' + cookie);
+  if (await prisma.admissionsInvoiceConnection.count()) {
+    const legacy = sessions.get(key);
+    if (legacy) remove(key, legacy);
+    return reply({ error: 'Admissions now manages the connection. Reload the paid invoices tab.' }, 409);
+  }
   const browser = getBrowser(request, actor);
   const loginExpiry = actor.exp * 1000;
   let sealed = browser && await readTrialSeal(actor, browser);

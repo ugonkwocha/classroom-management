@@ -1,5 +1,7 @@
 'use client';
 
+import type { InvoiceAccess } from '@/lib/admissions-connection';
+
 import PriceReview from './PriceReview';
 import { pricePlan, supportedInvoice, type InvoiceAmount } from '@/lib/admission-pricing';
 
@@ -27,8 +29,8 @@ function Identity({ family }: { family: FamilyMatch }) {
   </span>;
 }
 
-export default function CmsEnrolment({ row, cms, remembered, busy, suggestions, refresh }: {
-  refresh: () => void; suggestions?: SuggestionSet; row: PrivatePayment; cms: CmsAction; remembered: boolean; busy: string;
+export default function CmsEnrolment({ access, row, cms, remembered, busy, suggestions, refresh }: {
+  access?: InvoiceAccess; refresh: () => void; suggestions?: SuggestionSet; row: PrivatePayment; cms: CmsAction; remembered: boolean; busy: string;
 }) {
   const draft = row.enrolment;
   const [intake, setIntake] = useState<Intake>();
@@ -90,7 +92,7 @@ export default function CmsEnrolment({ row, cms, remembered, busy, suggestions, 
   return <section className="min-w-0 space-y-4" aria-label="CMS enrolment test">
     <div className="rounded-xl bg-blue-50 p-4 text-sm leading-relaxed text-blue-950">
       <p className="flex items-center gap-2 font-bold"><FiMail /> Staging enrolment</p>
-      <p>Enrol saves one payment and adds each learner to the shared waitlist. The Zoho reference stays private. Place and email reserves a seat and sends real class details to the addresses shown.</p>
+      <p>Enrol saves one payment and adds each learner to the shared waitlist. {access?.shared ? 'Your team can continue after you enrol.' : 'The Zoho reference stays private.'} Place and email reserves a seat and sends real class details to the addresses shown.</p>
       {!remembered && <p className="font-semibold">When this connection ends, continue in Enrollments.</p>}
     </div>
     {error && <p role="alert" className={alert}>{error}</p>}
@@ -101,7 +103,7 @@ export default function CmsEnrolment({ row, cms, remembered, busy, suggestions, 
         'Enrolled on staging'} · {draft.seats.filter(s => s.classId).length} of {draft.seats.length} placed</span>
       <button className={link} onClick={() => act({ kind: 'open', familyId })}>Refresh status</button>
     </div>}
-    {!linked && !draft && (intake ? <InvoiceIntake data={intake} invoice={row} submit={act}
+    {!linked && !draft && (intake ? <InvoiceIntake canEnrol={access?.canEnrol} data={intake} invoice={row} submit={act}
       cancel={() => { setError(''); setIntake(undefined); }} /> : <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className={title}>1. Match this payment</h3>
@@ -147,13 +149,13 @@ export default function CmsEnrolment({ row, cms, remembered, busy, suggestions, 
       </div>
       {family.warning ? <p className={alert}>{family.warning}</p> :
         draft && !legacy ? <Placement key={version} family={family} draft={draft} act={act} /> :
-          <Choice family={family} invoice={row} act={act} previous={draft} />}
+          <Choice canEnrol={access?.canEnrol} family={family} invoice={row} act={act} previous={draft} />}
     </>}
     {draft && !legacy && <div className="flex flex-wrap gap-x-5 text-sm">
       <Link className={link} href="/admissions?view=enrollments">View Enrollments →</Link>
-      <Link className={link} href="/?tab=emails">View Email Logs →</Link>
+      {!access?.support && <Link className={link} href="/?tab=emails">View Email Logs →</Link>}
     </div>}
-    {legacy && (clearing ? <div className={alert}>
+    {legacy && (!access || access.owner) && (clearing ? <div className={alert}>
       <p>Clear the previous simulation? This leaves the CMS and Zoho unchanged.</p>
       <div className="mt-3 flex flex-wrap gap-3"><button className={link} onClick={() => setClearing(false)}>Keep simulation</button>
         <button className="rounded-lg bg-red-700 px-3 py-2 font-bold text-white" onClick={() => act({ kind: 'clear' })}>Clear simulation</button></div>
@@ -163,7 +165,7 @@ export default function CmsEnrolment({ row, cms, remembered, busy, suggestions, 
 
 type Act = (command: CmsCommand) => void;
 
-function Choice({ family, invoice, act, previous }: { invoice: InvoiceAmount; family: FamilyDetail; act: Act; previous?: PrivatePayment['enrolment'] }) {
+function Choice({ family, invoice, act, previous, canEnrol = true }: { canEnrol?: boolean; invoice: InvoiceAmount; family: FamilyDetail; act: Act; previous?: PrivatePayment['enrolment'] }) {
   const saved = family.options.find(o => o.programId === previous?.programId && o.batch === previous.batch);
   const [batch, setBatch] = useState(saved ? batchKey(saved) : family.options.length === 1 ? batchKey(family.options[0]) : '');
   const [picks, setPicks] = useState<Record<string, string>>(() => saved ? Object.fromEntries(
@@ -212,7 +214,7 @@ function Choice({ family, invoice, act, previous }: { invoice: InvoiceAmount; fa
         change={(i, rate) => { setRates({ ...rates, [selected[i].id]: rate }); setConfirmed(false); }} />
       <label className="flex items-start gap-2 leading-relaxed"><input type="checkbox" className="mt-1 h-4 w-4 shrink-0" checked={confirmed}
         onChange={e => setConfirmed(e.target.checked)} />I checked the family, learners and courses for this test invoice.</label>
-      <button className={actionStyle} disabled={!confirmed || !plan.matches || !seats.length || seats.some(s => !s.courseId)}
+      <button className={actionStyle} disabled={!canEnrol || !confirmed || !plan.matches || !seats.length || seats.some(s => !s.courseId)}
         onClick={() => act({ kind: 'enrol', staging: true, confirmed, familyId: family.id, guardianId: family.guardianId,
           programId: option.programId, batch: option.batch, seats })}>Enrol</button>
     </>}

@@ -1,5 +1,7 @@
 'use client';
 
+import type { InvoiceAccess } from '@/lib/admissions-connection';
+
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { FiArrowLeft, FiArrowRight, FiSearch } from 'react-icons/fi';
 import { actionStyle, inputStyle } from '@/components/OperationalWorkspace';
@@ -20,7 +22,8 @@ const choices: Record<Journey, string> = {
 const link = 'inline-flex min-h-10 items-center gap-2 font-semibold text-blue-700 hover:underline';
 const muted = 'text-sm leading-relaxed text-slate-600';
 
-export default function PrivateAdmissions({ rows, now, busy, remembered, lookup, save, cms }: {
+export default function PrivateAdmissions({ access, rows, now, busy, remembered, lookup, save, cms }: {
+  access?: InvoiceAccess;
   rows: PrivatePayment[];
   now: number;
   busy: string;
@@ -74,10 +77,10 @@ export default function PrivateAdmissions({ rows, now, busy, remembered, lookup,
   function queue() {
     return <>
       {selection?.key && <p role="alert" className="rounded-xl bg-amber-50 p-3 text-amber-950">This payment changed or is no longer fully paid. Its previous practice is closed.</p>}
-      <InvoiceQueue rows={rows} now={now} list={list} change={change} suggestions={suggestions} open={open} />
-      <form onSubmit={find} autoComplete="off" className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-4">
+      <InvoiceQueue access={access} rows={rows} now={now} list={list} change={change} suggestions={suggestions} open={open} />
+      {(!access || access.owner) && <form onSubmit={find} autoComplete="off" className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-4">
         <label htmlFor="private-invoice-number" className="block font-bold">Use an earlier paid invoice</label>
-        <p className={muted}>Enter its exact invoice number to open just that payment from this business.</p>
+        <p className={muted}>Enter its exact invoice number to open just that payment from this business. {access?.shared && 'A matching invoice joins the staff queue.'}</p>
         <div className="flex flex-wrap items-center gap-2">
           <input id="private-invoice-number" name="number" type="text" required maxLength={100} autoComplete="off"
             placeholder="Invoice number" onChange={() => setMissing(false)} className={inputStyle + ' sm:max-w-xs'} />
@@ -85,7 +88,7 @@ export default function PrivateAdmissions({ rows, now, busy, remembered, lookup,
             {busy === 'lookup' ? 'Checking…' : 'Find invoice'}</button>
         </div>
         {missing && <p role="alert" className="font-semibold text-amber-900">No unique fully paid invoice matched. Check the number and balance in Zoho.</p>}
-      </form>
+      </form>}
     </>;
   }
   function detail(payment: PrivatePayment) {
@@ -98,20 +101,20 @@ export default function PrivateAdmissions({ rows, now, busy, remembered, lookup,
           if (destination !== list.tab) change({ ...initialList, tab: destination });
           open('');
         }}><FiArrowLeft /> Back to {invoiceTabs[destination]}</button>
-        {!selection.examples ? <button className={link} onClick={() => open(payment.caseKey, undefined, true)}>Sample exercises</button> :
-          <button className={link} onClick={() => open(payment.caseKey)}>Use CMS family</button>}
+        {(!access || access.owner) && (!selection.examples ? <button className={link} onClick={() => open(payment.caseKey, undefined, true)}>Sample exercises</button> :
+          <button className={link} onClick={() => open(payment.caseKey)}>Use CMS family</button>)}
         {sample && <button className={link} onClick={() => open(payment.caseKey, undefined, true)}>Change scenario</button>}
       </div>
       <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-4">
         <Payment row={payment} />
       </div>
-      {!selection.examples ? payment.placement?.completedAt ? <PlacementSummary row={payment} /> :
-        <CmsEnrolment key={payment.caseKey} row={payment} suggestions={suggestions[payment.caseKey]} refresh={() => refresh(payment.caseKey)} cms={cms} busy={busy} remembered={remembered} /> : <>
+      {!selection.examples ? payment.placement?.completedAt ? <PlacementSummary row={payment} support={access?.support} /> :
+        <CmsEnrolment access={access} key={payment.caseKey} row={payment} suggestions={suggestions[payment.caseKey]} refresh={() => refresh(payment.caseKey)} cms={cms} busy={busy} remembered={remembered} /> : <>
       <div className="rounded-xl bg-blue-50 px-4 py-3 text-sm leading-relaxed text-blue-950">
         <p>Only the payment above is real. Families, placements, WhatsApp replies and emails are simulated.</p>
         <p role="status" className="mt-1 font-semibold">{!remembered ? 'Progress lasts for this private session.' :
           busy === 'practice' ? 'Saving privately…' : saved ? 'Saved privately · ' + savedAt(saved) :
-            'Confirmed steps save automatically for your account in this browser.'}</p>
+            'Confirmed practice steps are saved for your account.'}</p>
       </div>
       {!sample ? <>
         <h3 className="text-lg font-bold">Choose an Admissions scenario</h3>
@@ -132,7 +135,7 @@ export default function PrivateAdmissions({ rows, now, busy, remembered, lookup,
     </>;
   }
   return <div ref={section} tabIndex={-1} className="scroll-mt-24 outline-none">
-    <fieldset aria-label="Private Admissions" aria-busy={!!busy} disabled={!!busy} className="min-w-0 space-y-4 disabled:opacity-75">
+    <fieldset aria-label={access?.shared ? 'Shared Admissions' : 'Private Admissions'} aria-busy={!!busy} disabled={!!busy} className="min-w-0 space-y-4 disabled:opacity-75">
       {row ? detail(row) : queue()}
     </fieldset>
   </div>;

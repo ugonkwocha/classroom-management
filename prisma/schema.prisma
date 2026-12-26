@@ -39,6 +39,7 @@ model User {
   paymentProofs                PaymentProof[]                @relation("PaymentProofUploader")
   admissionsRehearsals         AdmissionsRehearsal[]
   privateZohoConnection        PrivateZohoConnection?
+  admissionsInvoiceConnection  AdmissionsInvoiceConnection?
   importActivityLogs           ImportActivityLog[]           @relation("ImportActivityActor")
   claimedEnrollments           ProgramEnrollment[]           @relation("EnrollmentClaims")
   completionDecisions          ClassCompletionDecision[]     @relation("CompletionReviewer")
@@ -65,6 +66,24 @@ model PrivateZohoConnection {
   expiresAt  DateTime
 
   @@index([expiresAt])
+}
+
+// Singleton for the approved staging test business. API credentials, provider
+// identifiers, payment summaries and progress are encrypted together.
+model AdmissionsInvoiceConnection {
+  id           String   @id @default("staging")
+  ownerId      String   @unique
+  owner        User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  ownerVersion Int
+  shared       Boolean  @default(false)
+  accessKey    String   @default(uuid())
+  revision     Int      @default(1)
+  sealed       String
+  checkedAt    DateTime
+  nextCheckAt  DateTime
+  leaseUntil   DateTime?
+  failure      String?
+  createdAt    DateTime @default(now())
 }
 
 // Isolated staging exercises. No relationship to real registrations, payments or mail.

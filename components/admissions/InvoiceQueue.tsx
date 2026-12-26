@@ -1,5 +1,7 @@
 'use client';
 
+import type { InvoiceAccess } from '@/lib/admissions-connection';
+
 import Link from 'next/link';
 import { useMemo } from 'react';
 import { FiArrowRight, FiCheckCircle, FiMail } from 'react-icons/fi';
@@ -23,7 +25,7 @@ export function Payment({ row }: { row: PrivatePayment }) {
   </div>;
 }
 
-export function PlacementSummary({ row }: { row: PrivatePayment }) {
+export function PlacementSummary({ row, support }: { row: PrivatePayment; support?: boolean }) {
   const p = row.placement;
   const placed = p.learners.filter(l => l.group).length;
   return <div className="space-y-3">
@@ -38,7 +40,8 @@ export function PlacementSummary({ row }: { row: PrivatePayment }) {
       <p>{[l.course, l.group, l.schedule].filter(Boolean).join(' · ')}</p>
       <p className={l.emailIssue ? 'font-semibold text-amber-900' : 'text-emerald-800'}>{l.email}</p>
     </article>)}
-    <p className={muted}>Manage class changes in <Link className="font-semibold text-blue-700 underline" href="/admissions?view=enrollments">Enrollments</Link>. Check <Link className="font-semibold text-blue-700 underline" href="/?tab=emails">Email Logs</Link> for delivery updates.</p>
+    {support ? <p className={muted}>Ask Admin to review email issues or change a placement.</p> :
+    <p className={muted}>Manage class changes in <Link className="font-semibold text-blue-700 underline" href="/admissions?view=enrollments">Enrollments</Link>. Check <Link className="font-semibold text-blue-700 underline" href="/?tab=emails">Email Logs</Link> for delivery updates.</p>}
   </div>;
 }
 
@@ -47,7 +50,7 @@ const guidance = {
   attention: 'Match new payments to a family or review a changed enrolment.',
   progress: 'Finish placing learners on the waitlist, including siblings on the same invoice.',
   completed: 'Invoices stay here for 30 days after the last learner is placed. Find older placements in All invoices.',
-  all: 'Search the paid invoices in this private connection, including placements older than 30 days.',
+  all: 'Search the paid invoices in this connection, including placements older than 30 days.',
 };
 const empty = {
   attention: 'No payments need attention.',
@@ -59,8 +62,8 @@ const pageSize = 20;
 export const initialList = { tab: 'attention' as InvoiceTab, filters: emptyFilters, limit: pageSize };
 type List = typeof initialList;
 
-export default function InvoiceQueue({ rows, now, list, change, suggestions, open }: {
-  rows: PrivatePayment[]; now: number; list: List; change: (next: List) => void;
+export default function InvoiceQueue({ access, rows, now, list, change, suggestions, open }: {
+  access?: InvoiceAccess; rows: PrivatePayment[]; now: number; list: List; change: (next: List) => void;
   suggestions: Record<string, SuggestionSet>; open: (key: string, journey?: Invoice['journey']) => void;
 }) {
   const { tab, filters, limit } = list;
@@ -77,7 +80,7 @@ export default function InvoiceQueue({ rows, now, list, change, suggestions, ope
   const programmes = [...new Set(rows.map(r => r.placement?.programme).filter(Boolean))].sort();
   const batches = [...new Set(rows.map(r => r.placement?.batch).filter(Boolean))].sort((a, b) => a - b);
   return <>
-    <h3 className="text-lg font-bold">Private paid invoices</h3>
+    <h3 className="text-lg font-bold">{access ? 'Invoice queue' : 'Private paid invoices'}</h3>
     <div role="group" aria-label="Invoice status" className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 sm:grid-cols-4">
       {tabKeys.map(key => <button key={key} type="button" aria-pressed={tab === key}
         onClick={() => change({ ...initialList, tab: key })}
@@ -133,7 +136,7 @@ export default function InvoiceQueue({ rows, now, list, change, suggestions, ope
             <p>{p.learners.map(l => l.name).join(', ')}</p>
             <p className="text-xs">{p.programme} · Batch {p.batch}</p>
             {p.completedAt && <p className="text-xs">Completed {savedAt(p.completedAt)}</p>}
-            {p.learners.some(l => l.emailIssue) && <p className="flex items-center gap-1 font-semibold text-amber-900"><FiMail /> Check Email Logs</p>}
+            {p.learners.some(l => l.emailIssue) && <p className="flex items-center gap-1 font-semibold text-amber-900"><FiMail /> {access?.support ? 'Ask Admin to check email delivery' : 'Check Email Logs'}</p>}
           </> : <p className="font-semibold text-blue-800">{row.enrolment?.seats[0]?.enrollmentId ? 'Check enrolment in the CMS' :
             row.enrolment ? 'Previous simulation' : count ? count + (count === 1 ? ' possible match' : ' possible matches') : 'Find or create family'}</p>}
           {scenario && <p className="text-xs"><button type="button" className="min-h-10 font-semibold text-blue-700 hover:underline"

@@ -12,6 +12,8 @@ import { POST as paidFamily } from '@/app/api/families/[id]/paid-enrollments/rou
 import { syncPaymentRecordToCrm } from '@/lib/fluent-crm-sync';
 import { PUT as updateEnrollment, DELETE as deleteEnrollment } from '@/app/api/enrollments/[id]/route';
 import { GET as admissions } from '@/app/api/portal/admissions/route';
+import { GET as queueGet, POST as queuePost } from '@/app/api/portal/admissions/invoices/route';
+import { connection, pollInvoices, refreshConnection } from '@/lib/zoho-workspace';
 import { openTrial } from '@/lib/zoho-trial-store';
 import prisma from '@/lib/prisma';
 import { GET, POST } from '@/app/api/portal/admissions/zoho/route';
@@ -134,7 +136,9 @@ describe.skipIf(process.env.ZOHO_INTEGRATION_TESTS !== '1')('Remembered private 
     const db = new URL(process.env.DATABASE_URL || '');
     if (db.hostname !== '127.0.0.1' || db.pathname !== '/academy_zoho_test') throw Error('Use only the local Zoho drill database.');
   });
+  const teammates: string[] = [];
   beforeEach(async () => {
+    teammates.length = 0;
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.stubEnv('COOLIFY_BRANCH', 'develop');
     vi.stubEnv('ADMISSIONS_REVIEW', '');
@@ -148,10 +152,153 @@ describe.skipIf(process.env.ZOHO_INTEGRATION_TESTS !== '1')('Remembered private 
   });
   afterEach(async () => {
     vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs();
-    await prisma.accessEvent.deleteMany({ where: { actorId: owner.id } });
-    await prisma.user.delete({ where: { id: owner.id } });
+    const actors = [owner.id, ...teammates];
+    await prisma.accessEvent.deleteMany({ where: { actorId: { in: actors } } });
+    await prisma.user.deleteMany({ where: { id: { in: actors } } });
   });
   afterAll(async () => { await prisma.$disconnect(); });
+
+  const queue = (body?: object, auth = login, browser = '') =>
+    (body ? queuePost : queueGet)(request(body, auth, browser));
+  const promote = async (shared = true) => {
+    returns(grant); returns(profile); returns(pages());
+    const response = await queue({ action: 'activate', confirmed: true, shared }, login, device);
+    expect(response.status).toBe(200);
+    expect(await stored()).toBeNull();
+    return (await queue()).json();
+  };
+  const colleague = async (role: 'ADMIN' | 'SUPERADMIN' | 'CUSTOMER_SUPPORT' | 'SUPERVISOR' | 'PARENT' | 'TUTOR' | 'STUDENT') => {
+    const user = await prisma.user.create({ data: { role, firstName: 'Test', lastName: role,
+      email: 'team-' + counter + '-' + role + '@example.invalid', password: 'unused' } });
+    teammates.push(user.id);
+    return { user, token: generateToken(user) };
+  };
+
+  it('transfers only the remembered business and shares enrolment progress without sharing credentials or practice', async () => {
+    const { enrol, place } = await directory();
+    await connect();
+    const admin = await colleague('ADMIN');
+    const support = await colleague('CUSTOMER_SUPPORT');
+    const other = await colleague('SUPERADMIN');
+    const action = { action: 'activate', shared: true, confirmed: true };
+    expect((await queue(action, admin.token, device)).status).toBe(403);
+    expect((await queue(action)).status).toBe(409);
+    const start = await promote();
+    const accessKey = start.access.accessKey;
+    expect(start.access).toMatchObject({ owner: true, shared: true, canEnrol: true });
+    expect(start.view.rows).toHaveLength(1);
+    const snapshot = await connection();
+    expect(JSON.stringify(snapshot)).not.toMatch(/fictional-|Practice Studio|NEW-2|Current payer|7654321/);
+    expect((await status()).error).toMatch(/Admissions now/);
+    for (const role of ['SUPERVISOR', 'PARENT', 'TUTOR', 'STUDENT'] as const) {
+      const account = await colleague(role);
+      expect((await queue(undefined, account.token)).status).toBe(403);
+    }
+    const staff = await (await queue(undefined, support.token)).json();
+    expect(staff.access).toMatchObject({ shared: true, owner: false, canEnrol: false });
+    expect(staff.view.rows[0].number).toBe('NEW-2');
+    expect(JSON.stringify(staff)).not.toMatch(/fictional-|Practice Studio|7654321|99123|OLD-1|Earlier payer/);
+    for (const attempt of ['sync', 'visibility', 'lookup', 'practice', 'disconnect']) {
+      expect((await queue({ action: attempt, accessKey, shared: false, confirmed: true }, admin.token)).status).toBe(403);
+    }
+    const row = staff.view.rows[0];
+    const cmd = { action: 'cms', command: enrol, caseKey: row.caseKey, version: null, accessKey };
+    expect((await queue(cmd, support.token)).status).toBe(403);
+    await prisma.supportPaymentDuty.create({ data: { userId: support.user.id, grantedById: owner.id } });
+    const activated = await queue(cmd, support.token);
+    expect(activated.status).toBe(200);
+    const next = await (await queue(undefined, admin.token)).json();
+    const draft = next.view.rows[0].enrolment;
+    expect(draft.seats).toHaveLength(2);
+    expect((await queue(cmd, admin.token)).status).toBe(409);
+    expect(send).not.toHaveBeenCalled();
+    await prisma.supportPaymentDuty.delete({ where: { userId: support.user.id } });
+    expect((await queue(cmd, support.token)).status).toBe(403);
+    expect((await queue({ ...cmd, command: place, version: draft.version }, support.token)).status).toBe(200);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect((await queue({ action: 'visibility', shared: false, accessKey, confirmed: true })).status).toBe(200);
+    for (const person of [support, admin, other]) {
+      expect((await queue(undefined, person.token)).status).toBe(403);
+      expect((await queue(cmd, person.token)).status).toBe(403);
+    }
+    const privateView = await (await queue()).json();
+    expect(privateView.access.shared).toBe(false);
+    expect(privateView.view.rows[0].enrolment.seats[0].classId).toBe(place.classId);
+    expect((await queue({ action: 'visibility', shared: true, accessKey: privateView.access.accessKey, confirmed: true })).status).toBe(200);
+    expect((await queue(cmd, admin.token)).status).toBe(403);
+    const shared = await (await queue(undefined, admin.token)).json();
+    expect(shared.view.rows[0].enrolment).toEqual(privateView.view.rows[0].enrolment);
+    expect((await queue({ action: 'disconnect', accessKey: shared.access.accessKey, confirmed: true })).status).toBe(200);
+    expect(await connection()).toBeNull();
+    expect((await queue(undefined, admin.token)).status).toBe(403);
+    expect(await prisma.programEnrollment.count({ where: { programId: enrol.programId } })).toBe(2);
+  });
+
+  it('checks in the background once per interval, persists the last good queue and prevents stale writes', async () => {
+    await connect();
+    const start = await promote();
+    const calls = stub.mock.calls.length;
+    await pollInvoices();
+    expect(stub).toHaveBeenCalledTimes(calls);
+    advance(185000);
+    const extra = { ...paid, invoice_id: '450056', invoice_number: 'NEW-3' };
+    returns({ code: 0, invoices: [previous, paid, extra] });
+    await Promise.allSettled([pollInvoices(), pollInvoices()]);
+    expect(stub).toHaveBeenCalledTimes(calls + 1);
+    const current = await (await queue()).json();
+    expect(current.view.rows).toHaveLength(2);
+    expect(current.view.rows[0].caseKey).toBe(start.view.rows[0].caseKey);
+    const stale = await connection();
+    expect((await queue({ action: 'visibility', accessKey: current.access.accessKey, shared: false, confirmed: true })).status).toBe(200);
+    await expect(refreshConnection(stale)).rejects.toThrow();
+    advance(185000);
+    returns({}, 503);
+    await expect(pollInvoices()).rejects.toThrow();
+    const retained = await (await queue()).json();
+    expect(retained.failure).toBe('retry');
+    expect(retained.view.rows).toHaveLength(2);
+    advance(610000); returns(pages(false));
+    await pollInvoices();
+    expect((await (await queue()).json()).view.rows).toHaveLength(0);
+    expect((await connection()).failure).toBeNull();
+    const finalCount = stub.mock.calls.length;
+    advance(185000);
+    vi.stubEnv('COOLIFY_BRANCH', 'main');
+    expect((await queue()).status).toBe(404);
+    await pollInvoices();
+    vi.stubEnv('COOLIFY_BRANCH', 'develop');
+    await prisma.user.update({ where: { id: owner.id }, data: { tokenVersion: { increment: 1 } } });
+    await pollInvoices();
+    expect(stub).toHaveBeenCalledTimes(finalCount);
+    expect((await queue(undefined, (await colleague('ADMIN')).token)).status).toBe(403);
+  });
+
+  it('retains prior enrolments on transfer, rejects a different organisation and keeps private samples off the team list', async () => {
+    const { enrol } = await directory();
+    const [old, fresh] = await paidRows();
+    await edit(fresh.caseKey, 'New parent', 0, { action: 'link' });
+    expect((await cms(old.caseKey, enrol)).status).toBe(200);
+    const before = await stored();
+    returns(grant);
+    returns({ code: 0, organization: { ...profile.organization, organization_id: '100001' } });
+    expect((await queue({ action: 'activate', shared: true, confirmed: true }, login, device)).status).toBe(422);
+    expect((await stored()).sealed).toBe(before.sealed);
+    expect(await connection()).toBeNull();
+    const view = await promote(false);
+    expect(view.view.rows.find(r => r.number === 'OLD-1').enrolment.seats).toHaveLength(2);
+    const admin = await colleague('ADMIN');
+    expect((await queue(undefined, admin.token)).status).toBe(403);
+    expect(view.view.rows.find(r => r.number === 'NEW-2').records).toHaveLength(1);
+    expect((await queue({ action: 'visibility', shared: true, accessKey: view.access.accessKey, confirmed: true })).status).toBe(200);
+    const shared = await (await queue(undefined, admin.token)).json();
+    expect(shared.view.rows.every(row => !row.records.length)).toBe(true);
+    const requests = stub.mock.calls.length;
+    advance(3600000); returns(grant);
+    returns({ code: 0, organization: { ...profile.organization, organization_id: '100001' } });
+    await expect(pollInvoices()).rejects.toThrow();
+    expect(stub).toHaveBeenCalledTimes(requests + 2);
+    expect((await connection()).failure).toBe('reconnect');
+  });
 
   it('uses the private directory only for a paid case and returns the minimum matching details', async () => {
     const fixture = await directory();

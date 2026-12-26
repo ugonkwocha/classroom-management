@@ -85,6 +85,7 @@ module.exports = async function zohoSmoke({ actorId, admin, superPage: page, bas
   const unregister = require('tsconfig-paths').register({baseUrl: process.cwd(), paths: { '@/*': ['*'] }});
   const { cmsAdmissions } = require('../lib/zoho-cms-admissions.ts');
   const { invoiceView } = require('../lib/zoho-placement.ts');
+  const { sealQueue } = require('../lib/zoho-workspace.ts');
   unregister();
   process.env = previousEnv;
   const sample = { id: '310', caseKey: 'new-payment', records: [], number: 'TEST-02', payer: 'Daramola Tola',
@@ -467,11 +468,50 @@ module.exports = async function zohoSmoke({ actorId, admin, superPage: page, bas
     await page.getByRole('button', { name: 'Edit Profile', exact: true }).click();
     assert.equal(await page.getByLabel('Date of Birth', { exact: true }).inputValue(), '2016-02-29');
     console.log('PASS  Zoho learner birthdays, siblings, WordPress date, mobile, profile display and edit');
+    // The API uses the real access checks. Only the provider state is synthetic.
+    const owner = await db.user.findUniqueOrThrow({ where: { id: actorId } });
+    const binding = { ownerId: actorId, ownerVersion: owner.tokenVersion, shared: true, accessKey: 'test-queue-1' };
+    const central = { organization: 'Demo Studio Ltd.', saved: { started: Date.now(), baseline: [],
+      renewal: { clientId: 'fixture', clientSecret: 'fictional', organizationId: '100001', refreshToken: 'fixture' } },
+      rows: [{ ...sample, id: '420', caseKey: 'shared-test', number: 'TEST-04', records: [], enrolment: undefined }, manual, sample] };
+    await db.admissionsInvoiceConnection.create({ data: { ...binding, checkedAt: new Date(),
+      nextCheckAt: new Date(Date.now() + 30 * 60000), sealed: sealQueue(binding, central) } });
+    const sharedHeading = tab => tab.getByRole('heading', { name: 'Shared paid invoices', exact: true });
+    await page.goto(base + '/admissions?view=zoho');
+    await sharedHeading(page).waitFor();
+    await page.getByText(/TEST-04/).first().waitFor();
+    await admin.goto(base + '/admissions');
+    await sharedHeading(admin).waitFor();
+    await admin.getByText(/TEST-04/).first().waitFor();
+    for (const name of ['Switch to private', 'Find invoice', 'Check Zoho now', 'Disconnect test business']) {
+      assert.equal(await admin.getByRole('button', { name, exact: true }).count(), 0);
+    }
+    await capture('shared-invoices-mobile');
+    await click('Switch to private');
+    await click('Make private');
+    await page.getByRole('heading', { name: 'Private paid invoices', exact: true }).waitFor();
+    await call(admin, 'portal/admissions/invoices', 403);
+    await sharedHeading(admin).waitFor({ state: 'hidden', timeout: 22000 });
+    assert.equal(await admin.getByText(/TEST-04/).count(), 0);
+    await click('Switch to shared');
+    await click('Share invoices');
+    await sharedHeading(page).waitFor();
+    await admin.reload();
+    await sharedHeading(admin).waitFor();
+    await call(admin, 'portal/admissions/invoices', 200);
+    await page.setViewportSize({ width: 1440, height: 950 });
+    await capture('shared-invoices-desktop');
+    await click('Disconnect test business');
+    await click('Disconnect and clear queue');
+    await sharedHeading(page).waitFor({ state: 'hidden' });
+    await admin.goto(base + '/');
+    console.log('PASS  Shared Admissions on desktop and mobile, owner controls, Admin access revoked and restored, disconnect');
     assert.deepEqual(leaked, []);
     assert.deepEqual(await counts(), after);
     assert.equal(messages.length, 2);
   } finally {
     sink.close();
+    await db.admissionsInvoiceConnection.deleteMany({ where: { ownerId: actorId } });
     await require('../lib/prisma.ts').prisma.$disconnect();
     const ids = (await db.programEnrollment.findMany({ where: { programId: program.id } })).map(e => e.id);
     const familyIds = [family.id, old.enrolment?.familyId, manual.enrolment?.familyId].filter(Boolean);
