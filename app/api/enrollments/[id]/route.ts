@@ -125,6 +125,7 @@ export async function PUT(
       const currentEnrollment = await tx.programEnrollment.findUnique({
         where: { id: id },
         include: {
+          paymentRecords: { where: { admissionPaymentId: { not: null } }, select: { admissionPayment: true } },
           student: {
             select: {
               firstName: true,
@@ -144,6 +145,15 @@ export async function PUT(
 
       if (!currentEnrollment) {
         throw new Error('Enrollment not found');
+      }
+
+      const linkedPayment = currentEnrollment.paymentRecords[0]?.admissionPayment;
+      if (linkedPayment && 'paymentStatus' in data &&
+        normalizePaymentStatus(data.paymentStatus) !== normalizePaymentStatus(currentEnrollment.paymentStatus)) {
+        throw new Error('This enrollment is linked to a confirmed purchase. Review the payment before changing its status.');
+      }
+      if (linkedPayment?.amountLocked && ('priceAmount' in data || 'priceType' in data)) {
+        throw new Error('This payment was matched to an invoice. Its learner prices are locked.');
       }
 
       const nextClassId = Object.prototype.hasOwnProperty.call(data, 'classId')
@@ -311,6 +321,13 @@ export async function PUT(
         });
       }
 
+      if (linkedPayment && hasPriceAmountUpdate) {
+        const totals = await tx.enrollmentPaymentRecord.aggregate({
+          where: { admissionPaymentId: linkedPayment.id }, _sum: { amountConfirmed: true },
+        });
+        await tx.admissionPayment.update({ where: { id: linkedPayment.id }, data: { amountConfirmed: totals._sum.amountConfirmed } });
+      }
+
       if (linkedPaymentRecord?.importId) {
         const paymentTotal = await tx.enrollmentPaymentRecord.aggregate({
           where: { importId: linkedPaymentRecord.importId },
@@ -383,7 +400,7 @@ export async function PUT(
         } });
       }
       return updatedEnrollment;
-    });
+    }, { isolationLevel: 'Serializable' });
 
     console.log('[PUT /api/enrollments/:id] Updated enrollment. New classId:', enrollment.classId);
     let emailNotification = null;
@@ -444,9 +461,12 @@ export async function DELETE(
   }
 
   try {
-    await prisma.programEnrollment.delete({
-      where: { id: id },
+    const removed = await prisma.programEnrollment.deleteMany({
+      where: { id, NOT: { paymentRecords: { some: { admissionPaymentId: { not: null } } } } },
     });
+    if (!removed.count) return NextResponse.json(
+      { error: 'Record missing or linked to a confirmed purchase. Check Admissions before deleting.' }, { status: 409 }
+    );
 
     return NextResponse.json({ success: true });
   } catch (error) {

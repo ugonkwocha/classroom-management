@@ -3,7 +3,7 @@ import { GuardianPhoneError } from '@/lib/guardian-phone';
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getActiveSessionUser } from '@/lib/auth';
-import { checkPermission, PERMISSIONS } from '@/lib/permissions';
+import { checkPermission, hasPermission, PERMISSIONS } from '@/lib/permissions';
 import {
   ensureFamilyForStudentInput,
   getPrimaryGuardian,
@@ -50,6 +50,8 @@ export async function GET(request: NextRequest) {
               },
             },
             paymentRecords: {
+              include: { admissionPayment: hasPermission(sessionUser.role, PERMISSIONS.READ_CONFIRMED_REGISTRATIONS)
+                ? { select: { purchaseId: true, amountConfirmed: true, confirmedAt: true, amountLocked: true } } : false },
               orderBy: { createdAt: 'desc' },
             },
           },

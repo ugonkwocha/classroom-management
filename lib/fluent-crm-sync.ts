@@ -130,6 +130,7 @@ export async function syncPaymentRecordToCrm(paymentRecordId: string) {
   const record = await prisma.enrollmentPaymentRecord.findUnique({
     where: { id: paymentRecordId },
     include: {
+      admissionPayment: { select: { amountLocked: true } },
       family: {
         include: {
           guardians: {
@@ -142,6 +143,7 @@ export async function syncPaymentRecordToCrm(paymentRecordId: string) {
   });
 
   if (!record) throw new Error('Payment record not found');
+  if (record.admissionPayment?.amountLocked) throw new Error('CRM sync is disabled for staging invoice payments.');
 
   const guardian = record.family.guardians.find((item) => item.isPrimary) || record.family.guardians[0];
   const relatedRecords = record.importId

@@ -86,13 +86,23 @@ Automatic WordPress matching compares up to ten mapped submissions from the late
 
 WordPress import rechecks the submission and mapping when you confirm. An already imported submission, changed form, ambiguous household or unmapped date requires review. A submission spanning multiple batches needs **Admissions → Find family or registration → WordPress registrations**. Do not enrol the same payment again from Zoho. The form, children, staging payment history, waitlist and private link are saved together. New enrolments use the CMS price and appear in the shared waitlist. Email is sent only on placement.
 
+## Match one payment to the learners
+
+Choose every learner covered by this invoice in the same programme and batch. **Payment breakdown** compares the paid amount with the active CMS prices. Review the proposed rate for each child, especially when an invoice covers different discounts. A matching total cannot establish which child qualifies for a discount.
+
+For a ₦108,000 Weekend Club payment, two ₦54,000 Early Bird places match. Choosing a ₦60,000 standard place for one learner puts the total ₦6,000 above the payment and disables **Enrol**. Check the learner list, rates and invoice with the administrator. Only exact whole-naira matches can proceed. There is no exchange rate or rounding. If a rate changes while the page is open, reopen the family and review the new prices.
+
+On confirmation the server checks the selections and all prices again. One transaction saves the purchase, confirmed payment, learner allocations, waitlist entries and private checkpoint. A pending waitlist entry takes its selected rate. A previously paid entry blocks the whole submission. No class email is sent at this step.
+
+Find the **PUR-** reference in the open or completed invoice. Search that reference in **Admissions → Enrollments** and choose **Manage** to see the payment and learner amounts together. A new payment for a later programme or batch gets a new reference. **Other purchases** shows earlier or later linked registrations for the same learner. The 30-day Completed filter does not remove these records. Existing records are not assigned guessed references.
+
+Only CMS-selected amounts and the CMS purchase reference are shared. Zoho identifiers, the payer field and the invoice document are excluded. The shared amounts add up to the paid total, so administrators can infer that total. An opaque audit identifier prevents reuse after disconnect. The staging trial locks the matched amounts and skips CRM. Separately confirmed WordPress imports and manual paid admissions also receive purchase references. Their existing administrative correction and pricing rules still apply.
+
 ## Place learners and check email
 
 1. Select a class and check the schedule and recipients. **Place and email** reserves a seat, updates the roster and sends the course’s active class assignment template. Eligible active guardians receive the class details. A learner with an email address receives a student copy. Only CMS data is used in these emails.
 2. Open **Communications → Email Logs** to check delivery. Sent means the provider accepted the email. Check the inbox or delivery status to confirm arrival. A failed send leaves the seat assigned. Check the address and use the existing resend action for the failed recipient.
 3. To finish later, sign out without disconnecting. In the same remembered browser choose **In progress → Resume Admissions**. **Refresh status** reads the CMS again, including placements made through **Admissions → Enrollments**. Use Enrollments for subsequent placement changes.
-
-The CMS uses the existing pending enrolment’s price or the active standard price for new enrolments. The shared payment record is labelled as a staging test. No amount, currency conversion, invoice number or payer name from the other business is posted to the shared CMS. Each invoice can cover siblings in one batch. Choose all of them before enrolling. An opaque audit identifier prevents using the same payment again after disconnecting.
 
 An archived family, an ambiguous or flagged primary guardian, a closed batch, a conflicting active claim or an existing paid enrolment requires review. The CMS checks course, capacity, current recipients and the active template before placing from Zoho. If the selected learner’s contacts change, refresh and check the list again. Other staff can finish an eligible paid placement through **Admissions → Families** by claiming the waitlist entry and selecting **Place and email**. They do not need the Zoho connection.
 

@@ -1,3 +1,4 @@
+import type { AdmissionPrice } from './admission-pricing';
 import { initialState, invoices, nextStep, placed, ReviewError, transition,
   type Command, type Invoice, type RecordView } from './admissions-review';
 
@@ -24,15 +25,17 @@ export type PersonInput = { firstName: string; lastName: string; email?: string 
 type LearnerInput = PersonInput & { dateOfBirth?: string };
 export type NewGuardian = PersonInput & { phone: string; phoneCountryCode: string; whatsapp?: unknown };
 export type Intake = {
+  prices: AdmissionPrice[];
   options: FamilyDetail['options'];
   registration?: RegistrationRef & {
     revision: string; guardian: NewGuardian; children: (LearnerInput & { courseId?: string; courseName?: string })[];
     existing: (FamilyMatch & { students: { id: string; name: string }[] })[];
   };
 };
+export type PriceSelection = { priceType: string; priceAmount: number };
 export type IntakeCommand = {
   kind: 'intake'; confirmed: true; staging: true; programId: string; batch: number;
-  guardian: NewGuardian; children: (LearnerInput & { courseId: string; existingStudentId?: string })[];
+  guardian: NewGuardian; children: (LearnerInput & PriceSelection & { courseId: string; existingStudentId?: string })[];
   source?: RegistrationRef & { revision: string; familyId?: string };
 };
 export type CmsCommand =
@@ -43,7 +46,7 @@ export type CmsCommand =
   | { kind: 'search'; query: string }
   | { kind: 'open'; familyId: string }
   | { kind: 'enrol'; familyId: string; guardianId: string; programId: string; batch: number;
-    confirmed: boolean; staging: true; seats: { studentId: string; courseId: string }[] }
+    confirmed: boolean; staging: true; seats: (PriceSelection & { studentId: string; courseId: string })[] }
   | { kind: 'place'; studentId: string; classId: string; recipients: string[] }
   | { kind: 'clear' };
 export type CmsRequest = { caseKey: string; version: string | null; command: CmsCommand };
@@ -53,6 +56,7 @@ export type GroupChoice = {
   available: number; template: boolean;
 };
 export type FamilyDetail = FamilyMatch & {
+  prices: AdmissionPrice[];
   guardianId: string; warning: string; students: { id: string; name: string; recipients?: string[]; emailStatus?: string }[];
   options: { programId: string; program: string; batch: number; groups: GroupChoice[];
     assigned: string[]; waitlisted: string[] }[];
@@ -62,6 +66,7 @@ export type CmsResult = {
   matches?: FamilyMatch[]; family?: FamilyDetail; error?: string };
 // Read from the current roster for this response only. Never part of a saved draft.
 export type InvoicePlacement = {
+  purchaseId?: string;
   guardian: string; programme: string; batch: number;
   learners: { name: string; group?: string; course?: string; schedule?: string; email?: string; emailIssue?: boolean }[];
   completedAt?: string;

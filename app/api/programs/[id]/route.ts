@@ -183,9 +183,12 @@ export async function DELETE(
   }
 
   try {
-    await prisma.program.delete({
-      where: { id: id },
+    const removed = await prisma.program.deleteMany({
+      where: { id, NOT: { enrollments: { some: { paymentRecords: { some: { admissionPaymentId: { not: null } } } } } } },
     });
+    if (!removed.count) return NextResponse.json(
+      { error: 'Record missing or linked to a confirmed purchase. Check Admissions before deleting.' }, { status: 409 }
+    );
 
     return NextResponse.json({ success: true });
   } catch (error) {

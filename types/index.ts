@@ -285,6 +285,8 @@ export interface PaymentProof {
 }
 
 export interface EnrollmentPaymentRecord {
+  admissionPaymentId?: string | null;
+  admissionPayment?: { purchaseId: string; amountConfirmed: number; confirmedAt: string; amountLocked: boolean } | null;
   id: string;
   source: RegistrationImportSource;
   familyId: string;

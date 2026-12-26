@@ -225,6 +225,40 @@ function getGuardianContact(student: Student) {
   };
 }
 
+function allocationFor(row: EnrollmentRow) {
+  return row.enrollment.paymentRecords?.find(record => record.admissionPayment);
+}
+
+// Use the whole register, even when a filter hides another sibling. Do not
+// group old payments by family, amount, name or registration date.
+function PurchaseBreakdown({ row, rows }: { row: EnrollmentRow; rows: EnrollmentRow[] }) {
+  const payment = allocationFor(row)?.admissionPayment;
+  if (!payment) return null;
+  const lines = rows.filter(item => allocationFor(item)?.admissionPayment.purchaseId === payment.purchaseId);
+  const total = lines.reduce((sum, item) => sum + allocationFor(item).amountConfirmed, 0);
+  const history = rows.filter(item => item.student.id === row.student.id && allocationFor(item) &&
+    allocationFor(item).admissionPayment.purchaseId !== payment.purchaseId)
+    .sort((a, b) => allocationFor(b).admissionPayment.confirmedAt.localeCompare(allocationFor(a).admissionPayment.confirmedAt));
+  return <section aria-label="Purchase details" className="space-y-2 rounded-xl border border-slate-200 bg-white p-4 text-sm">
+    <div className="flex flex-wrap items-center justify-between gap-1">
+      <h4 className="break-all font-bold text-slate-950">Purchase · {payment.purchaseId}</h4>
+      <span className="font-bold text-emerald-800">{formatCurrency(payment.amountConfirmed)} confirmed</span>
+    </div>
+    <p className="text-slate-600">One payment · {formatDate(payment.confirmedAt)}</p>
+    {lines.map(item => <div key={item.enrollment.id} className="flex flex-wrap justify-between gap-1 border-t border-slate-100 pt-2">
+      <span className="break-words">{item.student.firstName} {item.student.lastName} · Batch {item.enrollment.batchNumber}</span>
+      <span className="font-medium">{formatLabel(item.enrollment.priceType || 'FULL_PRICE')} · {formatCurrency(allocationFor(item).amountConfirmed)}</span>
+    </div>)}
+    {total !== payment.amountConfirmed && <p className="text-amber-900">Review this purchase. The visible amounts differ from the payment.</p>}
+    {history.length > 0 && <details>
+      <summary className="cursor-pointer font-semibold text-blue-700">Other purchases for {row.student.firstName}</summary>
+      {history.map(item => <p key={item.enrollment.id} className="mt-1 break-words text-slate-700">
+        {allocationFor(item).admissionPayment.purchaseId} · {item.program?.name} · Batch {item.enrollment.batchNumber} · {formatCurrency(allocationFor(item).amountConfirmed)}
+      </p>)}
+    </details>}
+  </section>;
+}
+
 export function EnrollmentManagement({ viewMode }: { viewMode: ViewMode }) {
   const router = useRouter();
   const { hasPermission, user } = useAuth();
@@ -320,6 +354,7 @@ export function EnrollmentManagement({ viewMode }: { viewMode: ViewMode }) {
       const studentName = `${row.student.firstName} ${row.student.lastName}`.toLowerCase();
       const haystack = [
         studentName,
+        allocationFor(row)?.admissionPayment.purchaseId,
         guardian.name,
         guardian.email,
         guardian.phone,
@@ -1005,7 +1040,7 @@ export function EnrollmentManagement({ viewMode }: { viewMode: ViewMode }) {
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
                   aria-label="Search enrollments"
-                  placeholder="Search students, classes, guardians…"
+                  placeholder="Student, class, guardian or purchase…"
                   className="w-full bg-transparent text-sm font-medium text-slate-900 outline-none placeholder:text-slate-400"
                 />
               </div>
@@ -1493,6 +1528,7 @@ export function EnrollmentManagement({ viewMode }: { viewMode: ViewMode }) {
                   </button>
                   {open && <div id={panelId} className="grid gap-5 border-t border-slate-100 bg-slate-50 p-5 lg:grid-cols-[1fr_auto]">
                     <div className="min-w-0 space-y-3">
+                      <PurchaseBreakdown row={row} rows={rows} />
                       <p className="text-slate-600">Enrolled {formatDate(row.enrollment.enrollmentDate)} · {formatCurrency(row.enrollment.priceAmount)} · {formatLabel(row.enrollment.priceType || 'FULL_PRICE')}</p>
                       <div className="space-y-3">
                         <div>
@@ -1549,7 +1585,7 @@ export function EnrollmentManagement({ viewMode }: { viewMode: ViewMode }) {
                             <select
                               aria-label="Payment status"
                               value={paymentStatus}
-                              disabled={!canUpdate || isUpdating}
+                              disabled={!canUpdate || isUpdating || !!allocationFor(row)}
                               onChange={(event) => handlePaymentChange(row, event.target.value as PaymentStatus)}
                               className="block w-36 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 outline-none focus:border-blue-400 disabled:bg-slate-50 disabled:text-slate-400"
                             >

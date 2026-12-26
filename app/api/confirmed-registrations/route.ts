@@ -19,6 +19,7 @@ export async function GET(request: NextRequest) {
               { parentLastName: { contains: search, mode: 'insensitive' } },
               { parentEmail: { contains: search, mode: 'insensitive' } },
               { parentPhone: { contains: search, mode: 'insensitive' } },
+              { paymentRecords: { some: { admissionPayment: { purchaseId: { contains: search, mode: 'insensitive' } } } } },
               { sourceSubmissionId: { contains: search, mode: 'insensitive' } },
             ],
           }
@@ -35,6 +36,7 @@ export async function GET(request: NextRequest) {
         },
         paymentRecords: {
           include: {
+            admissionPayment: { select: { purchaseId: true, amountConfirmed: true, confirmedAt: true, amountLocked: true } },
             student: true,
             enrollment: {
               include: {

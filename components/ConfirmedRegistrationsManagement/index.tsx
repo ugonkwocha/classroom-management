@@ -480,7 +480,7 @@ export function ConfirmedRegistrationsManagement({
         }
         throw new Error(data.error || 'Import failed');
       }
-      await uploadProof(proofFile, {
+      if (!data.duplicate) await uploadProof(proofFile, {
         importId: data.import?.id || '',
         paymentRecordId: data.import?.paymentRecords?.[0]?.id || '',
         note: importForm.paymentProofNote || 'Proof attached during confirmed registration import',
@@ -1123,7 +1123,11 @@ export function ConfirmedRegistrationsManagement({
                     <td className="block xl:table-cell xl:px-3 xl:py-4 font-bold text-slate-950">{item.parentFirstName} {item.parentLastName}<p className="mt-1 font-normal text-slate-500">{item.parentEmail || item.parentPhone}</p><Pill className={item.source === 'RETURNING_CUSTOMER' ? 'mt-2 border-violet-100 bg-violet-50 text-violet-700' : 'mt-2 border-blue-100 bg-blue-50 text-blue-700'}>{item.source === 'RETURNING_CUSTOMER' ? 'Returning customer' : item.source === 'EXISTING_FAMILY' ? 'Existing family' : 'Fluent Forms'}</Pill></td>
                     <td className="block xl:table-cell xl:px-3 xl:py-4 text-slate-600"><span className="mr-2 font-semibold xl:hidden">Program</span>{item.program?.name}</td>
                     <td className="block xl:table-cell xl:px-3 xl:py-4 text-slate-600"><span className="mr-2 font-semibold xl:hidden">Children</span>{item.children?.length || 0}</td>
-                    <td className="block xl:table-cell xl:px-3 xl:py-4 text-slate-600"><span className="mr-2 font-semibold xl:hidden">Amount</span>{formatCurrency(item.confirmedAmount)}</td>
+                    <td className="block xl:table-cell xl:px-3 xl:py-4 text-slate-600"><span className="mr-2 font-semibold xl:hidden">Amount</span>{formatCurrency(item.confirmedAmount)}
+                      {item.paymentRecords?.[0]?.admissionPayment && <p className="mt-1 break-all text-xs font-semibold">
+                        {item.paymentRecords[0].admissionPayment.purchaseId}</p>}
+                      {item.paymentRecords?.[0]?.admissionPayment?.amountLocked && <p className="mt-1 text-xs text-emerald-800">Matched · Amount locked</p>}
+                    </td>
                     <td className="block xl:table-cell xl:px-3 xl:py-4"><span className="mr-2 font-semibold xl:hidden">CRM</span>
                       <Pill className={statusClass(item.crmSyncStatus)}>{formatLabel(item.crmSyncStatus)}</Pill>
                       {item.crmTag && <p className="mt-2 text-xs text-slate-500">Tag: {item.crmTag}</p>}
@@ -1131,7 +1135,7 @@ export function ConfirmedRegistrationsManagement({
                     </td>
                     <td className="block xl:table-cell xl:px-3 xl:py-4">
                       <div className="flex flex-wrap gap-2">
-                      {canEditPayments && item.paymentRecords?.length ? (
+                      {canEditPayments && item.paymentRecords?.length && !item.paymentRecords[0].admissionPayment?.amountLocked ? (
                         <button
                           type="button"
                           onClick={() => openPaymentEditor(item)}
@@ -1140,7 +1144,7 @@ export function ConfirmedRegistrationsManagement({
                           <FiEdit3 /> Edit payments
                         </button>
                       ) : null}
-                      {item.paymentRecords?.[0] && (
+                      {item.paymentRecords?.[0] && !item.paymentRecords[0].admissionPayment?.amountLocked && (
                         <button
                           type="button"
                           onClick={async () => {

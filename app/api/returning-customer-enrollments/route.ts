@@ -1,3 +1,4 @@
+import { recordPurchase } from '@/lib/admission-purchase';
 import { NextRequest, NextResponse } from 'next/server';
 import { Prisma, type UserRole } from '@prisma/client';
 import prisma from '@/lib/prisma';
@@ -354,7 +355,8 @@ export async function POST(request: NextRequest) {
         },
       });
 
-      return { registrationImport, paymentRecords, family, guardian: primaryGuardian, totalAmount, paidTags: uniqueTags };
+      const purchaseId = await recordPurchase(tx, paymentRecords, totalAmount, sessionUser.userId);
+      return { registrationImport, purchaseId, paymentRecords, family, guardian: primaryGuardian, totalAmount, paidTags: uniqueTags };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }));
 
     const crmResult = await syncPaidCustomerToCrm({
@@ -388,6 +390,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       importId: result.registrationImport.id,
+      purchaseId: result.purchaseId,
       familyId: result.family.id,
       paymentRecordIds: result.paymentRecords.map((record) => record.id),
       enrollmentCount: result.paymentRecords.length,

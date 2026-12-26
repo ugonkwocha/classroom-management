@@ -5,7 +5,12 @@ import { AUTH_COOKIE_NAME, generateToken } from '@/lib/auth';
 import { sendClassAssignmentEmail } from '@/lib/email';
 import { cmsAdmissions } from '@/lib/zoho-cms-admissions';
 import { invoiceTab } from '@/lib/zoho-queue';
-import { PUT as updateEnrollment } from '@/app/api/enrollments/[id]/route';
+import { POST as importRegistration } from '@/app/api/confirmed-registrations/import/route';
+import { PATCH as correctImport } from '@/app/api/confirmed-registrations/[id]/route';
+import { POST as recordReturning } from '@/app/api/returning-customer-enrollments/route';
+import { POST as paidFamily } from '@/app/api/families/[id]/paid-enrollments/route';
+import { syncPaymentRecordToCrm } from '@/lib/fluent-crm-sync';
+import { PUT as updateEnrollment, DELETE as deleteEnrollment } from '@/app/api/enrollments/[id]/route';
 import { GET as admissions } from '@/app/api/portal/admissions/route';
 import { openTrial } from '@/lib/zoho-trial-store';
 import prisma from '@/lib/prisma';
@@ -22,7 +27,7 @@ const input = { action: 'connect', organizationId: '7654321', clientId: 'fiction
 const grant = { access_token: 'fictional-access', expires_in: 3600 };
 const profile = { code: 0, organization: { name: 'Practice Studio', organization_id: input.organizationId } };
 const previous = { invoice_id: '80123456', invoice_number: 'OLD-1', customer_name: 'Earlier payer',
-  total: 500, balance: 0, currency_code: 'NGN', status: 'paid' };
+  total: 120000, balance: 0, currency_code: 'NGN', status: 'paid' };
 const paid = { ...previous, invoice_id: '99123', invoice_number: 'NEW-2', customer_name: 'Current payer' };
 const pages = (extra = true) => ({ code: 0, invoices: extra ? [previous, paid] : [previous] });
 const stub = vi.fn();
@@ -65,10 +70,10 @@ async function connect() {
   expect(JSON.stringify(record)).not.toContain(cookie.value);
 }
 
-async function paidRows() {
+async function paidRows(total = previous.total) {
   await connect();
   const { view } = await status();
-  returns(pages());
+  returns({ code: 0, invoices: pages().invoices.map(item => ({ ...item, total })) });
   const lookup = await post({ action: 'lookup', started: view.started, number: previous.invoice_number });
   expect(lookup.status).toBe(200);
   return (await lookup.json()).view.rows;
@@ -113,7 +118,7 @@ async function directory() {
   } });
   const { id: familyId } = family;
   const guardianId = family.guardians[0].id;
-  const seats = family.students.map(s => ({ studentId: s.id, courseId: course.id }));
+  const seats = family.students.map(s => ({ studentId: s.id, courseId: course.id, priceType: 'FULL_PRICE', priceAmount: 60000 }));
   const enrol = { kind: 'enrol' as const, familyId, guardianId, programId: program.id, batch: 1, seats, confirmed: true, staging: true as const };
   const place = { kind: 'place' as const, recipients: ['Guardian · guardian@example.invalid'], studentId: seats[0].studentId, classId: group.id };
   return { familyId, guardianId, enrol, place, group, seats };
@@ -121,7 +126,7 @@ async function directory() {
 const sharedSnapshot = () => Promise.all([
   prisma.family.findMany(), prisma.student.findMany(), prisma.parentGuardian.findMany(), prisma.class.findMany(),
   prisma.programEnrollment.findMany(), prisma.enrollmentPaymentRecord.count(), prisma.emailLog.count(),
-  prisma.admissionsRehearsal.count(), prisma.accessEvent.count(),
+  prisma.admissionsRehearsal.count(), prisma.accessEvent.count(), prisma.admissionPayment.count(), prisma.admissionPurchase.count(),
 ]);
 
 describe.skipIf(process.env.ZOHO_INTEGRATION_TESTS !== '1')('Remembered private Zoho connection', () => {
@@ -195,6 +200,11 @@ describe.skipIf(process.env.ZOHO_INTEGRATION_TESTS !== '1')('Remembered private 
       expect(e).toMatchObject({ paymentStatus: 'CONFIRMED', status: 'WAITLIST', priceAmount: 60000 });
       expect(e.paymentRecords).toMatchObject([{ amountConfirmed: 60000, crmSyncStatus: 'SKIPPED' }]);
     }
+    const payments = await prisma.admissionPayment.findMany({ where: { purchase: { familyId } }, include: { allocations: true } });
+    expect(payments).toHaveLength(1);
+    expect(payments[0]).toMatchObject({ amountConfirmed: 120000, amountLocked: true, purchaseId: first.view.rows[0].placement.purchaseId });
+    expect(payments[0].allocations).toHaveLength(2);
+    expect(JSON.stringify(payments)).not.toMatch(/OLD-1|Earlier payer|NEW-2|Current payer/);
     expect(JSON.stringify(shared)).not.toMatch(/OLD-1|Earlier payer|NEW-2|Current payer/);
     const placed = await (await cms(old.caseKey, place, draft.version)).json();
     expect(placed.directory.family.students.find(s => s.id === place.studentId).emailStatus).toBe('Class email sent.');
@@ -297,6 +307,8 @@ describe.skipIf(process.env.ZOHO_INTEGRATION_TESTS !== '1')('Remembered private 
     const change = (data: object) => updateEnrollment(new NextRequest(origin + '/api/enrollments/' + b, {
       method: 'PUT', headers: request().headers, body: JSON.stringify(data),
     }), { params: Promise.resolve({ id: b }) });
+    expect((await change({ paymentStatus: 'PENDING' })).status).toBe(400);
+    expect((await change({ priceType: 'FULL_PRICE', priceAmount: 1 })).status).toBe(400);
     expect((await change({ status: 'WAITLIST', classId: null })).status).toBe(200);
     expect(invoiceTab(await latest(), Date.now())).toBe('progress');
     expect(send).toHaveBeenCalledTimes(2);
@@ -311,7 +323,7 @@ describe.skipIf(process.env.ZOHO_INTEGRATION_TESTS !== '1')('Remembered private 
 
   it('keeps earlier simulations inert until staff explicitly enrol, and honours a placement made outside Zoho', async () => {
     const { enrol, place, familyId, guardianId, group } = await directory();
-    const [row] = await paidRows();
+    const [row] = await paidRows(60000);
     const { programId, batch, seats } = enrol;
     row.enrolment = { familyId, guardianId, programId, batch, version: 'legacy', savedAt: new Date().toISOString(),
       seats: [{ ...seats[0], classId: group.id }] };
@@ -338,7 +350,7 @@ describe.skipIf(process.env.ZOHO_INTEGRATION_TESTS !== '1')('Remembered private 
     ] });
     await prisma.student.update({ where: { id: place.studentId }, data: { email: 'student@example.invalid' } });
     await prisma.student.update({ where: { id: seats[1].studentId }, data: { email: 'sibling@example.invalid' } });
-    const [old] = await paidRows();
+    const [old] = await paidRows(60000);
     const started = await (await cms(old.caseKey, { ...enrol, seats: [seats[0]] })).json();
     const recipients = started.directory.family.students.find(s => s.id === place.studentId).recipients;
     expect(recipients.sort()).toEqual(['Guardian · guardian2@example.invalid', 'Guardian · guardian@example.invalid', 'Student · student@example.invalid']);
@@ -347,6 +359,42 @@ describe.skipIf(process.env.ZOHO_INTEGRATION_TESTS !== '1')('Remembered private 
     expect(send).toHaveBeenCalledTimes(2);
     expect(send.mock.calls.flatMap(([m]) => m.recipients.map(r => r.email)).sort())
       .toEqual(['guardian2@example.invalid', 'guardian@example.invalid', 'student@example.invalid']);
+  });
+
+  it('checks sibling discounts, rejects stale or forged prices and records a new purchase for a later batch', async () => {
+    const { familyId, enrol, group } = await directory();
+    const [first, later] = await paidRows(108000);
+    const early = { priceType: 'EARLY_BIRD', amount: 54000, isActive: true };
+    await prisma.pricingConfig.upsert({ where: { priceType: early.priceType }, update: early,
+      create: { ...early, label: 'Early Bird', description: 'Test' } });
+    const seats = enrol.seats.map(s => ({ ...s, priceType: early.priceType, priceAmount: early.amount }));
+    const discount = { ...enrol, seats };
+    const before = await sharedSnapshot();
+    for (const attempt of [enrol, { ...discount, seats: [{ ...seats[0], priceAmount: 108000 }] },
+      { ...discount, seats: [{ ...seats[0], priceType: 'FAKE' }, seats[1]] }]) {
+      expect((await cms(first.caseKey, attempt)).status).toBe(409);
+    }
+    const save = () => cms(first.caseKey, discount);
+    await prisma.pricingConfig.update({ where: { priceType: early.priceType }, data: { amount: 52500 } });
+    expect((await save()).status).toBe(409);
+    await prisma.pricingConfig.update({ where: { priceType: early.priceType }, data: { amount: 54000 } });
+    await expect(cmsAdmissions([{ ...first, currency: 'CAD' }], { caseKey: first.caseKey, version: null,
+      command: discount }, owner.id)).rejects.toThrow(/whole-naira/);
+    expect(await sharedSnapshot()).toEqual(before);
+    expect((await save()).status).toBe(200);
+    expect((await save()).status).toBe(409);
+    expect((await cms(later.caseKey, discount)).status).toBe(409);
+    await prisma.programBatchSchedule.updateMany({ where: { programId: group.programId, batchNumber: 2 }, data: { startDate: new Date() } });
+    await prisma.class.create({ data: { programId: group.programId, batch: 2, courseId: group.courseId, name: 'Next batch',
+      slot: 'Noon', capacity: 3, students: [], schedule: 'Monday', programLevel: 'Basic' } });
+    expect((await cms(later.caseKey, { ...discount, batch: 2 })).status).toBe(200);
+    const payments = await prisma.admissionPayment.findMany({ where: { purchase: { familyId } }, include: { allocations: true } });
+    expect(new Set(payments.map(p => p.purchaseId)).size).toBe(2);
+    for (const payment of payments) {
+      expect(payment.amountConfirmed).toBe(108000);
+      expect(payment.allocations.map(a => a.amountConfirmed)).toEqual([54000, 54000]);
+    }
+    expect(send).not.toHaveBeenCalled();
   });
 
   it('respects staff claims and rolls back the whole sibling selection when a case is busy', async () => {
@@ -392,7 +440,7 @@ describe.skipIf(process.env.ZOHO_INTEGRATION_TESTS !== '1')('Remembered private 
     const [a, b] = await paidRows();
     const guardian = { firstName: 'New', lastName: 'House', phone: '08034567812', phoneCountryCode: 'NG', email: 'new@example.invalid',
       whatsapp: { sameAsPhone: true, number: '', countryCode: 'NG', consentFor: null } };
-    const children = ['One', 'Two'].map((firstName, i) => ({ firstName, lastName: 'House', courseId: group.courseId,
+    const children = ['One', 'Two'].map((firstName, i) => ({ firstName, lastName: 'House', courseId: group.courseId, priceType: 'FULL_PRICE', priceAmount: 60000,
       dateOfBirth: i === 0 ? '2016-02-29' : '' }));
     const create = { kind: 'intake', guardian, children, confirmed: true, staging: true, programId: group.programId, batch: 1 };
     const before = await sharedSnapshot();
@@ -424,7 +472,7 @@ describe.skipIf(process.env.ZOHO_INTEGRATION_TESTS !== '1')('Remembered private 
     vi.stubEnv('WORDPRESS_BASE_URL', 'https://wp.example.invalid');
     vi.stubEnv('WORDPRESS_CONFIRMED_REGISTRATIONS_ENDPOINT', '');
     const { group } = await directory();
-    const [a, b] = await paidRows();
+    const [a, b] = await paidRows(60000);
     const mapping = await prisma.fluentFormMapping.create({ data: { formId: '912', programId: group.programId,
       formName: 'Camp form', paidTag: 'unused', optionMappings: { create: { sourceOptionText: 'Monday', batchNumber: 1 } } } });
     const registration = { sourceFormId: '912', sourceSubmissionId: '114', parentFirstName: 'Earlier', parentLastName: 'Payer',
@@ -450,7 +498,7 @@ describe.skipIf(process.env.ZOHO_INTEGRATION_TESTS !== '1')('Remembered private 
     const { revision, guardian, children } = review.directory.intake.registration;
     expect(children[0].dateOfBirth).toBe('2014-05-10');
     const cmd = { kind: 'intake', staging: true, confirmed: true, source: { ...source, revision }, guardian,
-      children: [{ ...children[0], courseId: group.courseId }], programId: group.programId, batch: 1 };
+      children: [{ ...children[0], priceType: 'FULL_PRICE', priceAmount: 60000, courseId: group.courseId }], programId: group.programId, batch: 1 };
     returns({ results: [{ ...registration, parentPhone: '08081234232' }] });
     expect((await cms(a.caseKey, cmd)).status).toBe(409);
     returns(payload);
@@ -469,11 +517,68 @@ describe.skipIf(process.env.ZOHO_INTEGRATION_TESTS !== '1')('Remembered private 
       children: [{ enrollmentId, courseId: group.courseId, dateOfBirth: new Date('2014-05-10') }], paymentRecords: [{ enrollmentId, source: 'FLUENT_FORM_IMPORT',
         crmSyncStatus: 'SKIPPED', amountConfirmed: 60000 }], activityLogs: [{ action: 'IMPORT_CREATED' }] });
     expect(JSON.stringify(imported)).not.toMatch(/do-not-expose|OLD-1|NEW-2/);
+    const record = imported.paymentRecords[0];
+    const locked = await correctImport(request({ records: [{ paymentRecordId: record.id, priceType: 'FULL_PRICE',
+      amountConfirmed: 51000 }] }), { params: Promise.resolve({ id: imported.id }) });
+    expect(locked.status).toBe(400);
+    expect((await locked.json()).error).toMatch(/locked/);
+    await expect(syncPaymentRecordToCrm(record.id)).rejects.toThrow(/disabled/);
+    expect((await deleteEnrollment(request(), { params: Promise.resolve({ id: enrollmentId }) })).status).toBe(409);
+    const repeat = await importRegistration(request(registration));
+    expect(await repeat.json()).toMatchObject({ duplicate: true, import: { id: imported.id }, purchaseId: expect.stringMatching(/^PUR-/) });
     returns(payload);
     expect((await cms(b.caseKey, cmd)).status).toBe(409);
     expect(await prisma.enrollmentPaymentRecord.count({ where: { enrollmentId } })).toBe(1);
     expect(send).not.toHaveBeenCalled();
     await prisma.fluentFormMapping.delete({ where: { id: mapping.id } });
+  });
+
+  it('groups manual paid imports, reuses the same reference on replay and reconciles authorised corrections', async () => {
+    const { group } = await directory();
+    const mapping = await prisma.fluentFormMapping.create({ data: { formId: '940', programId: group.programId,
+      formName: 'Manual paid', paidTag: 'unused', optionMappings: { create: { sourceOptionText: 'Monday', batchNumber: 1 } } } });
+    const input = { sourceFormId: '940', sourceSubmissionId: '20', parentFirstName: 'Test', parentLastName: 'Price',
+      parentPhone: '08088112233', confirmedAmount: 108000, children: ['One', 'Two'].map(firstName => ({
+        firstName, lastName: 'Price', sourceOptionText: 'Monday', priceType: 'EARLY_BIRD' })) };
+    const result = await importRegistration(request(input));
+    const body = await result.json();
+    expect(result.status, body.error).toBe(201);
+    const records = body.import.paymentRecords;
+    const lookup = () => prisma.admissionPayment.findUniqueOrThrow({ where: { purchaseId: body.purchaseId }, include: { allocations: true } });
+    expect(await lookup()).toMatchObject({ amountConfirmed: 108000, amountLocked: false,
+      allocations: [{ amountConfirmed: 54000 }, { amountConfirmed: 54000 }] });
+    const before = await sharedSnapshot();
+    const replay = await importRegistration(request(input));
+    expect(await replay.json()).toMatchObject({ duplicate: true, purchaseId: body.purchaseId, import: { id: body.import.id } });
+    expect(await sharedSnapshot()).toEqual(before);
+    const adjusted = await correctImport(request({ records: records.map(r => ({
+      paymentRecordId: r.id, priceType: 'FULL_PRICE', amountConfirmed: 60000,
+    })), paymentProofNote: 'Admin corrected both rates' }), { params: Promise.resolve({ id: body.import.id }) });
+    expect(adjusted.status).toBe(200);
+    expect((await lookup()).amountConfirmed).toBe(120000);
+    await prisma.fluentFormMapping.delete({ where: { id: mapping.id } });
+  });
+
+  it('keeps manual family and returning payments distinct and rejects a second payment for the same seat', async () => {
+    const { familyId, guardianId, seats, group } = await directory();
+    await prisma.parentGuardian.update({ where: { id: guardianId }, data: { phone: '08011233445', phoneCountryCode: 'NG' } });
+    const programId = group.programId;
+    await prisma.programBatchSchedule.create({ data: { programId, batchNumber: 1, startDate: new Date(), paidCrmTag: 'Test' } });
+    const create = () => recordReturning(request({ familyId, familyMode: 'existing', guardian: { id: guardianId },
+      programId, students: [{ key: 'one', existingStudentId: seats[0].studentId }], sendConfirmation: false,
+      enrollments: [{ studentKey: 'one', batchNumber: 1, priceType: 'FULL_PRICE', amountConfirmed: 60000 }] }));
+    const returning = await create();
+    const result = await returning.json();
+    expect(returning.status, result.error).toBe(201);
+    expect((await create()).status).toBe(409);
+    const second = await paidFamily(request({ programId, confirmedAmount: 60000, children: [
+      { existingStudentId: seats[1].studentId, priceAmount: 60000 }] }), { params: Promise.resolve({ id: familyId }) });
+    const paid = await second.json();
+    expect(second.status, paid.error).toBe(201);
+    expect(paid.purchaseId).not.toEqual(result.purchaseId);
+    const payments = await prisma.admissionPayment.findMany({ where: { purchase: { familyId } } });
+    expect(payments.map(p => p.purchaseId).sort()).toEqual([paid.purchaseId, result.purchaseId].sort());
+    expect(send).not.toHaveBeenCalled();
   });
 
   it('requires explicit family and learner selection when a WordPress contact already exists', async () => {
@@ -484,7 +589,7 @@ describe.skipIf(process.env.ZOHO_INTEGRATION_TESTS !== '1')('Remembered private 
       phoneNormalized: '2348032914542', phoneCountryCode: 'NG' } });
     const mapping = await prisma.fluentFormMapping.create({ data: { formId: '847', programId: group.programId,
       formName: 'Club', paidTag: 'unused', optionMappings: { create: { sourceOptionText: 'Monday', batchNumber: 1 } } } });
-    const [a] = await paidRows();
+    const [a] = await paidRows(60000);
     const first = await prisma.student.findUniqueOrThrow({ where: { id: seats[0].studentId } });
     const live = { results: [{ sourceFormId: '847', sourceSubmissionId: '224', parentEmail: 'unique@example.invalid',
       parentFirstName: 'Jane', parentLastName: 'Valid', parentPhone: '08032914542',
@@ -495,7 +600,7 @@ describe.skipIf(process.env.ZOHO_INTEGRATION_TESTS !== '1')('Remembered private 
     const { revision, guardian, children, existing } = preview.directory.intake.registration;
     expect(existing.map(f => f.id)).toEqual([familyId]);
     const source = { ...ref, revision, familyId };
-    const child = { ...children[0], courseId: group.courseId, existingStudentId: first.id };
+    const child = { ...children[0], priceType: 'FULL_PRICE', priceAmount: 60000, courseId: group.courseId, existingStudentId: first.id };
     const cmd = { kind: 'intake', confirmed: true, staging: true, source, guardian, children: [child],
       programId: group.programId, batch: 1 };
     const before = await sharedSnapshot();
@@ -517,7 +622,7 @@ describe.skipIf(process.env.ZOHO_INTEGRATION_TESTS !== '1')('Remembered private 
 
   it('rechecks family, course, batch, roster and capacity when saving, including across invoices', async () => {
     const { enrol, place, seats, group, familyId, guardianId } = await directory();
-    const [old, fresh] = await paidRows();
+    const [old, fresh] = await paidRows(60000);
     const one = { ...enrol, seats: [seats[0]] };
     for (const invalid of [{ confirmed: false }, { guardianId: 'different' }, { batch: 2 },
       { seats: [seats[0], seats[0]] }, { seats: [{ ...seats[0], studentId: 'elsewhere' }] },

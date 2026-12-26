@@ -207,7 +207,9 @@ export async function ensureConfirmedEnrollment(
     priceAmount: number;
   }
 ) {
-  const existing = await tx.programEnrollment.findFirst({
+  const matches = await tx.programEnrollment.findMany({
+    take: 2,
+    include: { _count: { select: { paymentRecords: true } } },
     where: {
       studentId,
       programId,
@@ -216,7 +218,11 @@ export async function ensureConfirmedEnrollment(
     },
   });
 
+  const existing = matches[0];
   if (existing) {
+    if (matches.length > 1 || existing._count.paymentRecords || existing.paymentStatus !== 'PENDING') {
+      throw new Error('An enrollment or payment already exists. Review the learner, program and batch before continuing.');
+    }
     return tx.programEnrollment.update({
       where: { id: existing.id },
       data: {

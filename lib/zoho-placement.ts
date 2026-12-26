@@ -28,6 +28,8 @@ export async function invoiceView(view: TrialView | ConfirmationView | null) {
   const [enrolments, events, logs] = await prisma.$transaction([
     prisma.programEnrollment.findMany({ where: { id: { in: ids } }, select: {
       id: true, studentId: true, programId: true, batchNumber: true, status: true, updatedAt: true, classId: true,
+      paymentRecords: { where: { admissionPaymentId: { not: null } },
+        select: { admissionPayment: { select: { purchaseId: true } } } },
       program: { select: { name: true, year: true } },
       class: { select: { name: true, schedule: true, course: { select: { name: true } } } },
       student: { select: { firstName: true, lastName: true, familyId: true, family: { select: {
@@ -81,7 +83,9 @@ export async function invoiceView(view: TrialView | ConfirmationView | null) {
       dates.push(time?.getTime() ?? (seat.classId === e.classId ? Date.parse(draft.savedAt) : e.updatedAt.getTime()));
       learners.push({ name, group: e.class.name, course: e.class.course?.name, schedule: e.class.schedule, ...assignmentEmail(mail) });
     }
+    const purchases = new Set(draft.seats.map(s => byId.get(s.enrollmentId).paymentRecords[0]?.admissionPayment?.purchaseId));
     return { guardian, programme, batch: draft.batch, learners,
+      purchaseId: purchases.size === 1 ? [...purchases][0] : undefined,
       ...(dates.length === learners.length && { completedAt: new Date(Math.max(...dates)).toISOString() }) };
   }
   return { ...view, rows: view.rows.map(row => ({ ...row, placement: summary(row.enrolment) })) };

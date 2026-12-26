@@ -1,5 +1,8 @@
 'use client';
 
+import PriceReview from './PriceReview';
+import { pricePlan, type InvoiceAmount } from '@/lib/admission-pricing';
+
 import { useState, type FormEvent } from 'react';
 import { PhoneInput } from '@/components/ui';
 import { WhatsAppFields } from '@/components/WhatsAppFields';
@@ -26,8 +29,8 @@ function NameFields({ label, value, update }: {
   </div>;
 }
 
-export default function InvoiceIntake({ data, submit, cancel }: {
-  data: Intake; submit: (command: IntakeCommand) => void; cancel: () => void;
+export default function InvoiceIntake({ data, invoice, submit, cancel }: {
+  data: Intake; invoice: InvoiceAmount; submit: (command: IntakeCommand) => void; cancel: () => void;
 }) {
   const { registration: source, options } = data;
   const [batch, setBatch] = useState(options.length === 1 ? key(options[0]) : '');
@@ -38,20 +41,22 @@ export default function InvoiceIntake({ data, submit, cancel }: {
   const [familyId, setFamily] = useState('');
   const family = source?.existing.find(f => f.id === familyId);
   const [confirmed, setConfirmed] = useState(false);
+  type Draft = Omit<IntakeCommand['children'][number], 'priceType' | 'priceAmount'> & { priceType?: string };
   const newChild = { ...empty, dateOfBirth: '', courseId: '', existingStudentId: '' };
-  const [children, setChildren] = useState<IntakeCommand['children']>(() => source?.children.map(c => ({
+  const [children, setChildren] = useState<Draft[]>(() => source?.children.map(c => ({
     ...c, courseId: courses.has(c.courseId) ? c.courseId : [...courses].find(([, n]) =>
       n.toLowerCase() === c.courseName?.toLowerCase())?.[0] || '',
   })) || [newChild]);
-  const change = (index: number, patch: Partial<IntakeCommand['children'][number]>) =>
+  const change = (index: number, patch: Partial<Draft>) =>
     setChildren(children.map((c, i) => i === index ? { ...c, ...patch } : c));
+  const plan = pricePlan(invoice, data.prices, children.map(c => c.priceType));
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!option || !confirmed) return;
+    if (!option || !confirmed || !plan.matches) return;
     submit({ kind: 'intake', confirmed: true, staging: true, programId: option.programId, batch: option.batch,
       guardian: { ...guardian, whatsapp: whatsappPayload(whatsapp, guardian) },
       children: children.map((c, i) => ({
-        ...c,
+        ...c, priceType: plan.picks[i].priceType, priceAmount: plan.picks[i].amount,
         existingStudentId: c.existingStudentId === 'new' ? undefined : c.existingStudentId,
         dateOfBirth: source?.children[i].dateOfBirth || (family && c.existingStudentId !== 'new') ? undefined : c.dateOfBirth,
       })),
@@ -133,10 +138,16 @@ export default function InvoiceIntake({ data, submit, cancel }: {
           setChildren([...children, newChild]); setConfirmed(false);
         }}>+ Add another learner</button>}
       </div>
-      <p className={note}>This records one confirmed staging payment per learner at the CMS price. Class email is sent only when you place the learner.</p>
+      <PriceReview invoice={invoice} prices={data.prices} plan={plan}
+        learners={children.map(c => {
+          const existing = family?.students.find(s => s.id === c.existingStudentId);
+          return existing?.name || [c.firstName, c.lastName].filter(Boolean).join(' ');
+        })}
+        change={(i, priceType) => { change(i, { priceType }); setConfirmed(false); }} />
+      <p className={note}>One payment covers all selected learners. Class email is sent only when you place each learner.</p>
       <label className="flex items-start gap-2"><input type="checkbox" className="mt-1 h-4 w-4 shrink-0" checked={confirmed}
         onChange={e => setConfirmed(e.target.checked)} />I verified the guardian, learners and courses against this payment.</label>
-      <button className={actionStyle} disabled={!confirmed || !option || (!!source?.existing.length && !family)}>
+      <button className={actionStyle} disabled={!confirmed || !plan.matches || !option || (!!source?.existing.length && !family)}>
         {source ? 'Import and enrol' : 'Create family and enrol'}</button>
     </>}
   </form>;

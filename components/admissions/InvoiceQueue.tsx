@@ -29,6 +29,7 @@ export function PlacementSummary({ row }: { row: PrivatePayment }) {
   return <div className="space-y-3">
     <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-950">
       <h3 className="font-bold">Completed · {savedAt(p.completedAt)}</h3>
+      {p.purchaseId && <p className="break-words">Purchase · {p.purchaseId}</p>}
       <p>Enrolled on staging · {placed} of {p.learners.length} placed</p>
       <p className="mt-2 break-words">{p.guardian} · {p.programme} · Batch {p.batch}</p>
     </div>
@@ -90,7 +91,7 @@ export default function InvoiceQueue({ rows, now, list, change, suggestions, ope
     {tab === 'all' && <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
       <label className="block font-semibold">Search invoices
         <input autoComplete="off" type="search" className={inputStyle + ' mt-1 font-normal'} value={filters.search}
-          onChange={e => update({ search: e.target.value })} placeholder="Invoice number, payer, guardian or learner" />
+          onChange={e => update({ search: e.target.value })} placeholder="Invoice, purchase, payer, guardian or learner" />
       </label>
       <div className="grid grid-cols-2 gap-3 text-xs font-semibold lg:grid-cols-5">
         <label className="col-span-2 min-w-0">Programme

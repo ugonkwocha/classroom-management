@@ -72,7 +72,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         where: { id },
         include: {
           paymentRecords: {
-            include: { enrollment: true, student: true },
+            include: { enrollment: true, student: true, admissionPayment: true },
             orderBy: { createdAt: 'asc' },
           },
         },
@@ -93,6 +93,17 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         0
       );
       const newTotal = corrections.reduce((sum, record) => sum + record.amountConfirmed, 0);
+
+      const records = registrationImport.paymentRecords;
+      const linked = records.find(r => r.admissionPayment)?.admissionPayment;
+      if (linked) {
+        if (records.some(r => r.admissionPaymentId !== linked.id) || oldTotal !== linked.amountConfirmed ||
+          await tx.enrollmentPaymentRecord.count({ where: { admissionPaymentId: linked.id } }) !== records.length) {
+          throw new Error('Review the purchase. The payment allocations are incomplete.');
+        }
+        if (linked.amountLocked) throw new Error('This payment was matched to an invoice. Its learner prices are locked.');
+        await tx.admissionPayment.update({ where: { id: linked.id }, data: { amountConfirmed: newTotal } });
+      }
 
       for (const correction of corrections) {
         const currentRecord = registrationImport.paymentRecords.find(
@@ -145,7 +156,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       });
 
       return { oldTotal, newTotal };
-    });
+    }, { isolationLevel: 'Serializable' });
 
     return NextResponse.json({
       message: 'Enrollment payment details updated successfully',

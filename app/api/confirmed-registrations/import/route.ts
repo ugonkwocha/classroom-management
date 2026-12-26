@@ -1,3 +1,4 @@
+import { recordPurchase } from '@/lib/admission-purchase';
 import { GuardianPhoneError } from '@/lib/guardian-phone';
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
@@ -74,13 +75,13 @@ export async function POST(request: NextRequest) {
       include: {
         family: true,
         children: true,
-        paymentRecords: true,
+        paymentRecords: { include: { admissionPayment: { select: { purchaseId: true } } } },
         paymentProofs: true,
       },
     });
 
     if (existingImport) {
-      return NextResponse.json({ import: existingImport, duplicate: true });
+      return NextResponse.json({ import: existingImport, purchaseId: existingImport.paymentRecords[0]?.admissionPayment?.purchaseId, duplicate: true });
     }
 
     const children = Array.isArray(data.children) ? (data.children as PaidRegistrationChildInput[]) : [];
@@ -341,8 +342,9 @@ export async function POST(request: NextRequest) {
         });
       }
 
-      return { registrationImport, paymentRecords };
-    });
+      const purchaseId = await recordPurchase(tx, paymentRecords, confirmedAmount, sessionUser.userId);
+      return { registrationImport, paymentRecords, purchaseId };
+    }, { isolationLevel: 'Serializable' });
 
     const crmResult = await syncPaidCustomerToCrm({
       parentEmail: data.parentEmail,
@@ -364,7 +366,7 @@ export async function POST(request: NextRequest) {
       include: {
         family: true,
         children: true,
-        paymentRecords: true,
+        paymentRecords: { include: { admissionPayment: { select: { purchaseId: true } } } },
         paymentProofs: true,
       },
     });
@@ -378,7 +380,7 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    return NextResponse.json({ import: updatedImport, duplicate: false }, { status: 201 });
+    return NextResponse.json({ import: updatedImport, purchaseId: result.purchaseId, duplicate: false }, { status: 201 });
   } catch (error) {
     if (error instanceof GuardianPhoneError) return NextResponse.json({ error: error.message }, { status: 400 });
     if (error instanceof DuplicatePaymentError) {

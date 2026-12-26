@@ -342,6 +342,7 @@ model SeasonOption {
 
 // ==================== Families ====================
 model Family {
+  purchases                    AdmissionPurchase[]
   id          String   @id @default(cuid())
   displayName String
   isArchived  Boolean  @default(false)
@@ -738,7 +739,36 @@ model ConfirmedRegistrationImportChild {
   @@index([courseId])
 }
 
+// A purchase belongs to a single family. Its reference stays independent of
+// the source document and of any subsequent class assignment.
+model AdmissionPurchase {
+  id        String            @id
+  familyId  String
+  createdAt DateTime          @default(now())
+  family    Family            @relation(fields: [familyId], references: [id], onDelete: Restrict)
+  payment   AdmissionPayment?
+
+  @@index([familyId, createdAt])
+}
+
+// Admissions currently accepts a single confirmed payment in full.
+// EnrollmentPaymentRecord rows are allocations, never additional income.
+model AdmissionPayment {
+  id              String                    @id @default(cuid())
+  purchaseId      String                    @unique
+  amountConfirmed Int
+  confirmedById   String
+  confirmedAt     DateTime                  @default(now())
+  amountLocked    Boolean                   @default(false)
+  purchase        AdmissionPurchase         @relation(fields: [purchaseId], references: [id], onDelete: Restrict)
+  allocations     EnrollmentPaymentRecord[]
+}
+
 model EnrollmentPaymentRecord {
+  admissionPaymentId String?
+  admissionPayment   AdmissionPayment? @relation(fields: [admissionPaymentId], references: [id], onDelete: Restrict)
+  @@index([admissionPaymentId])
+
   id               String                   @id @default(cuid())
   source           RegistrationImportSource
   familyId         String

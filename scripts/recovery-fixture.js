@@ -53,7 +53,7 @@ async function seed() {
   const { id: enrollmentId } = await db.programEnrollment.create({ data: {
     studentId, programId, status: 'COMPLETED', paymentStatus: 'CONFIRMED', priceAmount: 40000,
   } });
-  const { id: paymentRecordId } = await db.enrollmentPaymentRecord.create({ data: {
+  const { id: paymentRecordId } = await db.enrollmentPaymentRecord.create({ select: { id: true }, data: {
     familyId, studentId, enrollmentId, amountConfirmed: 40000, source: 'EXISTING_FAMILY', confirmedById: admin.id,
   } });
   const pdfPath = path.join(root, 'certificate.pdf');
@@ -82,7 +82,12 @@ async function manifest() {
   const data = {};
   for (const model of ['family', 'student', 'parentGuardian', 'programEnrollment', 'classCompletionDecision',
     'enrollmentPaymentRecord', 'paymentProof', 'studentCertificate']) {
-    data[model] = await db[model].findMany({ orderBy: { id: 'asc' } });
+    // The old database predates admissionPaymentId. Compare every legacy
+    // column, treating the absent link as null, and catch any invented links.
+    data[model] = model === 'enrollmentPaymentRecord'
+      ? (await db.$queryRaw`SELECT * FROM "EnrollmentPaymentRecord" ORDER BY "id"`)
+        .map(row => ({ ...row, admissionPaymentId: row.admissionPaymentId ?? null }))
+      : await db[model].findMany({ orderBy: { id: 'asc' } });
     assert.ok(data[model].length);
   }
   data.accounts = await db.user.findMany({ orderBy: { id: 'asc' }, select: { id: true, role: true, isActive: true } });

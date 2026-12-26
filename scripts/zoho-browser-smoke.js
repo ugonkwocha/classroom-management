@@ -17,8 +17,10 @@ module.exports = async function zohoSmoke({ actorId, admin, superPage: page, bas
     year: 2027, season: (await db.seasonOption.findFirstOrThrow()).code, slots: ['Morning'], startDate: new Date(),
     classes: { create: { name: 'Python Explorers', courseId: course.id, batch: 1, programLevel: 'Intermediate',
       capacity: 8, students: [], slot: 'Morning', schedule: 'Saturday 10 am WAT' } } } });
-  await db.pricingConfig.upsert({ where: { priceType: 'FULL_PRICE' }, update: { isActive: true },
-    create: { priceType: 'FULL_PRICE', label: 'Standard', amount: 40000, description: 'Test' } });
+  await db.pricingConfig.upsert({ where: { priceType: 'FULL_PRICE' }, update: { isActive: true, amount: 60000 },
+    create: { priceType: 'FULL_PRICE', label: 'Standard', amount: 60000, description: 'Test' } });
+  await db.pricingConfig.upsert({ where: { priceType: 'EARLY_BIRD' }, update: { isActive: true, amount: 54000, displayOrder: -1 },
+    create: { priceType: 'EARLY_BIRD', displayOrder: -1, label: 'Early Bird', amount: 54000, description: 'Test' } });
   await db.fluentFormMapping.create({ data: { formId: '823', formName: 'Weekend registration', programId: program.id,
     paidTag: 'unused', optionMappings: { create: { sourceOptionText: 'Saturday', batchNumber: 1 } } } });
   const registration = { sourceFormId: '823', sourceSubmissionId: '325', parentFirstName: 'Tola', parentLastName: 'Daramola',
@@ -86,9 +88,9 @@ module.exports = async function zohoSmoke({ actorId, admin, superPage: page, bas
   unregister();
   process.env = previousEnv;
   const sample = { id: '310', caseKey: 'new-payment', records: [], number: 'TEST-02', payer: 'Daramola Tola',
-    currency: 'CAD', total: 450, paymentDate: new Date(Date.now() - 40 * 86400000).toISOString().slice(0, 10) };
+    currency: 'NGN', total: 108000, paymentDate: new Date(Date.now() - 40 * 86400000).toISOString().slice(0, 10) };
   const old = { ...sample, id: '120', caseKey: 'old-payment', records: [], number: 'TEST-01', currency: 'NGN', total: 60000 };
-  const manual = { ...sample, id: '311', caseKey: 'manual', number: 'TEST-03', records: [], payer: 'Ife Ada' };
+  const manual = { ...sample, total: 60000, id: '311', caseKey: 'manual', number: 'TEST-03', records: [], payer: 'Ife Ada' };
   let view = null, needsResume = false;
   const fixture = async route => {
     if (route.request().method() === 'GET') return route.fulfill({ json: needsResume ? { view: null, resumable: true } : { view: await invoiceView(view) } });
@@ -187,8 +189,25 @@ module.exports = async function zohoSmoke({ actorId, admin, superPage: page, bas
       await page.getByLabel(child, { exact: true }).check();
       await page.getByLabel('Course for ' + child).selectOption(course.id);
     }
+    const price = page.getByLabel('Price for Kemi Daramola');
+    assert.equal(await price.inputValue(), 'EARLY_BIRD');
+    await page.getByLabel(/I checked the family/).check();
+    await price.selectOption('FULL_PRICE');
+    assert.equal(await page.getByLabel(/I checked the family/).isChecked(), false);
+    await page.getByText('₦6,000 above payment').waitFor();
+    const pricePanel = page.getByRole('region', { name: 'Payment breakdown' });
+    if (process.env.REVIEW_SCREENSHOTS === '1') {
+      await pricePanel.screenshot({ path: 'tmp/admissions-qa/purchase-mismatch.png', animations: 'disabled' });
+    }
+    await page.getByLabel(/I checked the family/).check();
+    assert.equal(await page.getByRole('button', { name: 'Enrol', exact: true }).isDisabled(), true);
+    await price.selectOption('EARLY_BIRD');
+    await page.getByText('Matches payment').waitFor();
     await page.getByLabel(/I checked the family/).check();
     await capture('cms-choice-mobile');
+    if (process.env.REVIEW_SCREENSHOTS === '1') {
+      await pricePanel.screenshot({ path: 'tmp/admissions-qa/purchase-match.png', animations: 'disabled' });
+    }
     await click('Enrol');
     await page.getByText('Guardian · family@example.invalid').first().waitFor();
     assert.equal(messages.length, 0);
@@ -414,6 +433,21 @@ module.exports = async function zohoSmoke({ actorId, admin, superPage: page, bas
     await enrollment.waitFor();
     await capture('unified-register');
     await enrollment.click();
+    const purchase = page.getByRole('region', { name: 'Purchase details' });
+    await purchase.waitFor();
+    assert.match(await purchase.innerText(), /PUR-[A-F0-9]{16}/);
+    const reference = (await purchase.innerText()).match(/PUR-[A-F0-9]{16}/)[0];
+    const search = page.getByLabel('Search enrollments', { exact: true });
+    await search.fill(reference);
+    await page.getByRole('button', { name: /Femi Daramola.*Manage/ }).waitFor();
+    assert.equal(await page.getByRole('button', { name: /Wale Daramola.*Manage/ }).count(), 0);
+    await search.fill('');
+    if (process.env.REVIEW_SCREENSHOTS === '1') {
+      await purchase.screenshot({ path: 'tmp/admissions-qa/purchase-register.png', animations: 'disabled' });
+    }
+    assert.match(await purchase.innerText(), /108,000/);
+    assert.match(await purchase.innerText(), /Femi Daramola/);
+    assert.doesNotMatch(await purchase.innerText(), /TEST-02|new-payment|Daramola Tola/);
     await page.getByRole('button', { name: 'Resend assignment email' }).waitFor();
     await page.getByText('Correct payment or enrollment status').click();
     await page.getByRole('combobox', { name: 'Enrollment status', exact: true }).waitFor();
@@ -425,6 +459,8 @@ module.exports = async function zohoSmoke({ actorId, admin, superPage: page, bas
     await page.getByRole('link', { name: 'Import history', exact: true }).click();
     await page.getByRole('heading', { name: 'Import history' }).waitFor();
     await page.getByRole('table').getByRole('row').nth(1).waitFor();
+    await page.getByText('Matched · Amount locked').first().waitFor();
+    console.log('PASS  Sibling pricing, mismatch block, purchase lookup, linked history and private invoice details');
     await capture('unified-history-mobile');
     await page.goto(base + '/?tab=students&id=' + newLearner.id);
     await page.getByText('29 February 2016', { exact: true }).waitFor();
@@ -444,6 +480,8 @@ module.exports = async function zohoSmoke({ actorId, admin, superPage: page, bas
     await db.program.delete({ where: { id: program.id } });
     await db.course.delete({ where: { id: course.id } });
     await db.student.deleteMany({ where: { familyId: { in: familyIds } } });
+    await db.admissionPayment.deleteMany({ where: { purchase: { familyId: { in: familyIds } } } });
+    await db.admissionPurchase.deleteMany({ where: { familyId: { in: familyIds } } });
     await db.family.deleteMany({ where: { id: { in: familyIds } } });
     page.off('request', check);
     await page.unroute(url, fixture);

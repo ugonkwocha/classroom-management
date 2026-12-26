@@ -1,5 +1,8 @@
 'use client';
 
+import PriceReview from './PriceReview';
+import { pricePlan, supportedInvoice, type InvoiceAmount } from '@/lib/admission-pricing';
+
 import Link from 'next/link';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { FiCheckCircle, FiMail, FiSearch } from 'react-icons/fi';
@@ -80,21 +83,25 @@ export default function CmsEnrolment({ row, cms, remembered, busy, suggestions, 
       <span className={'block font-semibold ' + (item.blocked ? 'text-amber-900' : 'text-blue-700')}>{item.blocked || 'Review registration →'}</span>
     </button>)}
   </div>;
+  if (!draft && !supportedInvoice(row)) return <p role="alert" className={alert}>
+    This invoice needs review. Enrolment requires a payment in whole Nigerian naira. Check the currency and amount in Zoho.
+  </p>;
   const linked = family && (!draft || draft.familyId === family.id);
   return <section className="min-w-0 space-y-4" aria-label="CMS enrolment test">
     <div className="rounded-xl bg-blue-50 p-4 text-sm leading-relaxed text-blue-950">
       <p className="flex items-center gap-2 font-bold"><FiMail /> Staging enrolment</p>
-      <p>Enrol adds learners to the shared waitlist at the CMS price. Place and email reserves a seat and sends real class details to the addresses shown.</p>
+      <p>Enrol saves one payment and adds each learner to the shared waitlist. The Zoho reference stays private. Place and email reserves a seat and sends real class details to the addresses shown.</p>
       {!remembered && <p className="font-semibold">When this connection ends, continue in Enrollments.</p>}
     </div>
     {error && <p role="alert" className={alert}>{error}</p>}
     {legacy && <p className={alert}>Your previous simulation is saved. Review the learners and click Enrol to start a staging enrolment. You’ll choose classes again before any email is sent.</p>}
+    {row.placement?.purchaseId && <p className="break-words font-semibold text-slate-700">Purchase · {row.placement.purchaseId}</p>}
     {draft && !legacy && <div className="flex flex-wrap items-center justify-between gap-2">
       <span role="status" className="font-semibold text-blue-900">{busy === 'cms' ? 'Checking staging…' :
         'Enrolled on staging'} · {draft.seats.filter(s => s.classId).length} of {draft.seats.length} placed</span>
       <button className={link} onClick={() => act({ kind: 'open', familyId })}>Refresh status</button>
     </div>}
-    {!linked && !draft && (intake ? <InvoiceIntake data={intake} submit={act}
+    {!linked && !draft && (intake ? <InvoiceIntake data={intake} invoice={row} submit={act}
       cancel={() => { setError(''); setIntake(undefined); }} /> : <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className={title}>1. Match this payment</h3>
@@ -140,7 +147,7 @@ export default function CmsEnrolment({ row, cms, remembered, busy, suggestions, 
       </div>
       {family.warning ? <p className={alert}>{family.warning}</p> :
         draft && !legacy ? <Placement key={version} family={family} draft={draft} act={act} /> :
-          <Choice family={family} act={act} previous={draft} />}
+          <Choice family={family} invoice={row} act={act} previous={draft} />}
     </>}
     {draft && !legacy && <div className="flex flex-wrap gap-x-5 text-sm">
       <Link className={link} href="/admissions?view=enrollments">View Enrollments →</Link>
@@ -156,7 +163,7 @@ export default function CmsEnrolment({ row, cms, remembered, busy, suggestions, 
 
 type Act = (command: CmsCommand) => void;
 
-function Choice({ family, act, previous }: { family: FamilyDetail; act: Act; previous?: PrivatePayment['enrolment'] }) {
+function Choice({ family, invoice, act, previous }: { invoice: InvoiceAmount; family: FamilyDetail; act: Act; previous?: PrivatePayment['enrolment'] }) {
   const saved = family.options.find(o => o.programId === previous?.programId && o.batch === previous.batch);
   const [batch, setBatch] = useState(saved ? batchKey(saved) : family.options.length === 1 ? batchKey(family.options[0]) : '');
   const [picks, setPicks] = useState<Record<string, string>>(() => saved ? Object.fromEntries(
@@ -165,12 +172,16 @@ function Choice({ family, act, previous }: { family: FamilyDetail; act: Act; pre
   const [confirmed, setConfirmed] = useState(false);
   const option = family.options.find(p => batchKey(p) === batch);
   const courses = new Map(option?.groups.map(g => [g.courseId, g.course]));
-  const seats = Object.entries(picks).map(([studentId, courseId]) => ({ studentId, courseId }));
+  const [rates, setRates] = useState<Record<string, string>>({});
+  const selected = family.students.filter(s => Object.hasOwn(picks, s.id));
+  const plan = pricePlan(invoice, family.prices, selected.map(s => rates[s.id]));
+  const seats = selected.map(({ id }, i) => ({ studentId: id, courseId: picks[id],
+    priceType: plan.picks[i]?.priceType, priceAmount: plan.picks[i]?.amount }));
   if (!family.options.length) return <p className={alert}>No open Weekend Club or Holiday Camp batch has an active class on staging.</p>;
   return <div className="min-w-0 space-y-4">
     <h3 className={title}>2. Select learners and courses</h3>
     <label className="block font-semibold">Programme and batch
-      <select value={batch} className={inputStyle + ' mt-1'} onChange={e => { setBatch(e.target.value); setPicks({}); setConfirmed(false); }}>
+      <select value={batch} className={inputStyle + ' mt-1'} onChange={e => { setBatch(e.target.value); setPicks({}); setRates({}); setConfirmed(false); }}>
         <option value="">Choose an open batch</option>
         {family.options.map(p => <option value={batchKey(p)} key={batchKey(p)}>{p.program} · Batch {p.batch}</option>)}
       </select>
@@ -189,7 +200,7 @@ function Choice({ family, act, previous }: { family: FamilyDetail; act: Act; pre
             }} />{student.name}
           </label>
           {assigned ? <p className={muted}>Already assigned in this batch.</p> :
-            option.waitlisted.includes(student.id) && <p className={muted}>Already waitlisted. Enrol confirms the existing pending entry at its current price.</p>}
+            option.waitlisted.includes(student.id) && <p className={muted}>Already waitlisted. Enrol applies the selected price to the pending entry.</p>}
           {selected && <select className={inputStyle} aria-label={'Course for ' + student.name} value={picks[student.id]}
             onChange={e => { setPicks({ ...picks, [student.id]: e.target.value }); setConfirmed(false); }}>
             <option value="">Choose a course</option>
@@ -197,9 +208,11 @@ function Choice({ family, act, previous }: { family: FamilyDetail; act: Act; pre
           </select>}
         </div>;
       })}</div>
+      <PriceReview invoice={invoice} prices={family.prices} plan={plan} learners={selected.map(s => s.name)}
+        change={(i, rate) => { setRates({ ...rates, [selected[i].id]: rate }); setConfirmed(false); }} />
       <label className="flex items-start gap-2 leading-relaxed"><input type="checkbox" className="mt-1 h-4 w-4 shrink-0" checked={confirmed}
         onChange={e => setConfirmed(e.target.checked)} />I checked the family, learners and courses for this test invoice.</label>
-      <button className={actionStyle} disabled={!confirmed || !seats.length || seats.some(s => !s.courseId)}
+      <button className={actionStyle} disabled={!confirmed || !plan.matches || !seats.length || seats.some(s => !s.courseId)}
         onClick={() => act({ kind: 'enrol', staging: true, confirmed, familyId: family.id, guardianId: family.guardianId,
           programId: option.programId, batch: option.batch, seats })}>Enrol</button>
     </>}

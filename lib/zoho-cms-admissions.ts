@@ -1,6 +1,8 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import prisma from './prisma';
+import { admissionPrices, recordPurchase } from './admission-purchase';
+import { supportedInvoice } from './admission-pricing';
 import { assignmentEmail } from './zoho-placement';
 import { zohoTrialOrganizationDigest } from './admissions-review-environment';
 import { checkOfficer, placeWaitlisted } from './admissions-placement';
@@ -143,7 +145,8 @@ async function details(tx: Directory, familyId: string, row: PrivatePayment): Pr
       }
     }
   }
-  return { ...summary({ ...family, guardians: primary }), guardianId: guardian ? guardian.id : '', warning, students, options };
+  return { ...summary({ ...family, guardians: primary }), guardianId: guardian ? guardian.id : '', warning, students, options,
+    prices: draft?.seats[0]?.enrollmentId ? [] : await admissionPrices(tx) };
 }
 
 async function enrol(tx: Directory, row: PrivatePayment, cmd: Extract<CmsRequest['command'], { kind: 'enrol' }>,
@@ -153,14 +156,22 @@ async function enrol(tx: Directory, row: PrivatePayment, cmd: Extract<CmsRequest
   check(Array.isArray(cmd.seats) && cmd.seats.length && cmd.seats.length <= family.students.length,
     'Select the learners covered by this payment.');
   // The first audit event doubles as a unique replay guard across reconnects.
-  // No invoice number, amount, customer or raw Zoho identifier goes into the CMS.
+  // Shared payment amounts are computed from the current CMS catalogue only.
   const eventId = createHmac('sha256', process.env.JWT_SECRET)
     .update(JSON.stringify(['staging-admissions', zohoTrialOrganizationDigest, row.id])).digest('hex');
   check(!await tx.accessEvent.findUnique({ where: { id: eventId } }),
     'Already used on staging. Check Enrollments before using another invoice.');
-  const standard = await tx.pricingConfig.findFirst({ where: { isActive: true, priceType: 'FULL_PRICE' } });
+  check(supportedInvoice(row), 'Review this invoice. Only whole-naira payments can be enrolled.');
+  const rates = cmd.seats.map(pick => {
+    const rate = family.prices.find(p => p.priceType === pick?.priceType);
+    check(rate && pick.priceAmount === rate.amount, 'Pricing changed or is unavailable. Reopen the family and review each price.');
+    return rate;
+  });
+  check(rates.reduce((sum, price) => sum + price.amount, 0) === row.total,
+    'Review the learner prices. Their total must match the paid invoice before anyone can be enrolled.');
+  const records = [];
   const seats: PrivatePayment['enrolment']['seats'] = [];
-  for (const pick of cmd.seats) {
+  for (const [i, pick] of cmd.seats.entries()) {
     const student = family.students.find(s => s.id === pick?.studentId);
     check(student && !seats.some(s => s.studentId === student.id) && !option.assigned.includes(student.id),
       'Choose distinct learners from this family who are available for this batch.');
@@ -174,20 +185,20 @@ async function enrol(tx: Directory, row: PrivatePayment, cmd: Extract<CmsRequest
       prior.paymentStatus === 'PENDING' && !prior._count.paymentRecords),
     'An enrolment or payment already exists for this learner. Check Enrollments.');
     if (prior) checkOfficer(prior, actorId);
-    check(prior || standard, 'Enable the standard price in Pricing before enrolling.');
+    const price = { priceType: rates[i].priceType, priceAmount: rates[i].amount };
     const enrollment = prior
-      ? await tx.programEnrollment.update({ where: { id: prior.id }, data: { paymentStatus: 'CONFIRMED' } })
-      : await tx.programEnrollment.create({ data: { ...key, status: 'WAITLIST', paymentStatus: 'CONFIRMED',
-        priceType: standard.priceType, priceAmount: standard.amount } });
+      ? await tx.programEnrollment.update({ where: { id: prior.id }, data: { paymentStatus: 'CONFIRMED', ...price } })
+      : await tx.programEnrollment.create({ data: { ...key, status: 'WAITLIST', paymentStatus: 'CONFIRMED', ...price } });
     await tx.student.update({ where: { id: student.id }, data: { paymentStatus: 'CONFIRMED' } });
-    await tx.enrollmentPaymentRecord.create({ data: { source: 'EXISTING_FAMILY', familyId: family.id,
+    records.push(await tx.enrollmentPaymentRecord.create({ data: { source: 'EXISTING_FAMILY', familyId: family.id,
       studentId: student.id, enrollmentId: enrollment.id, amountConfirmed: enrollment.priceAmount,
-      paymentProofNote: 'Staging test at CMS price', crmSyncStatus: 'SKIPPED', confirmedById: actorId } });
+      paymentProofNote: 'Staging test at CMS price', crmSyncStatus: 'SKIPPED', confirmedById: actorId } }));
     await tx.accessEvent.create({ data: { ...(!seats.length && { id: eventId }), actorId, targetId: enrollment.id,
-      action: 'enrol', reason: 'Staging test', before: { paymentStatus: prior?.paymentStatus ?? null },
-      after: { ...key, paymentStatus: 'CONFIRMED' } } });
+      action: 'enrol', reason: 'Staging test', before: { paymentStatus: prior?.paymentStatus ?? null, priceAmount: prior?.priceAmount ?? null, priceType: prior?.priceType ?? null },
+      after: { ...key, ...price, paymentStatus: 'CONFIRMED' } } });
     seats.push({ enrollmentId: enrollment.id, studentId: student.id, courseId: group.courseId, classId: null });
   }
+  await recordPurchase(tx, records, row.total, actorId, true);
   row.enrolment = { version: randomUUID(), savedAt: new Date().toISOString(), familyId: family.id, guardianId: family.guardianId,
     programId: option.programId, batch: option.batch, seats };
 }

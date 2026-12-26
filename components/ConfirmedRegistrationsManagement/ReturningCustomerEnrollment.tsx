@@ -87,6 +87,7 @@ type SearchResponse = {
 };
 
 type CompletionResult = {
+  purchaseId?: string;
   importId: string;
   enrollmentCount: number;
   totalAmount: number;
@@ -519,6 +520,7 @@ export function ReturningCustomerEnrollment({
             <FiCheckCircle className="mt-0.5 h-6 w-6 text-emerald-600" />
             <div>
               <h3 className="font-bold text-emerald-950">Returning customer enrolled</h3>
+              {completion.purchaseId && <p className="break-words text-sm font-semibold">Purchase · {completion.purchaseId}</p>}
               <p className="mt-1 text-sm text-emerald-800">{completion.enrollmentCount} confirmed paid enrollment{completion.enrollmentCount === 1 ? '' : 's'} · {currency(completion.totalAmount)}</p>
             </div>
           </div>

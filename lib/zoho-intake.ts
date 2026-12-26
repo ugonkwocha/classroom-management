@@ -1,3 +1,4 @@
+import { admissionPrices } from './admission-purchase';
 import { parsePhoneNumberFromString } from 'libphonenumber-js/min';
 import { createHash } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
@@ -86,9 +87,10 @@ async function mapped(tx: Tx, r: Registration) {
 }
 
 export async function prepare(tx: Tx, options: FamilyDetail['options'], r?: Registration): Promise<Intake> {
-  if (!r) return { options };
+  const prices = await admissionPrices(tx);
+  if (!r) return { options, prices };
   const { mapping, allowed, guardian, revision } = await mapped(tx, r);
-  return { options: options.filter(o => o.programId === mapping.programId && allowed.includes(o.batch)),
+  return { prices, options: options.filter(o => o.programId === mapping.programId && allowed.includes(o.batch)),
     registration: { formId: r.sourceFormId, submissionId: r.sourceSubmissionId, revision, guardian,
       children: r.children.map(c => ({ firstName: clean(c.firstName), lastName: clean(c.lastName),
         email: clean(c.email), dateOfBirth: registrationBirthday(c.dateOfBirth),
@@ -124,7 +126,7 @@ export async function createIntake(tx: Tx, cmd: IntakeCommand, actorId: string, 
   const students = await tx.student.findMany({ where: { familyId: family.id },
     select: { firstName: true, lastName: true, id: true, dateOfBirth: true } });
   const names = new Set<string>();
-  const seats: { studentId: string; courseId: string }[] = [];
+  const seats: { studentId: string; courseId: string; priceType: string; priceAmount: number }[] = [];
   for (const [i, input] of cmd.children.entries()) {
     const child = person(input);
     const original = r?.children[i];
@@ -151,7 +153,7 @@ export async function createIntake(tx: Tx, cmd: IntakeCommand, actorId: string, 
     }
     const learner = await ensurePaidStudent(tx, family, { ...child, existingStudentId: id || null, dateOfBirth: date || null,
       phone: clean(original?.phone) || null, phoneCountryCode: clean(original?.phoneCountryCode) || null });
-    seats.push({ studentId: learner.id, courseId: input.courseId });
+    seats.push({ studentId: learner.id, courseId: input.courseId, priceType: input.priceType, priceAmount: input.priceAmount });
   }
   await tx.accessEvent.create({ data: { actorId, targetId: family.id, action: selected ? 'import' : 'create-family',
     reason: 'Staging admissions', before: {}, after: { learners: seats.length } } });

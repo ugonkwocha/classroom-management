@@ -1,3 +1,5 @@
+import { allocateConfirmedAmount } from '@/lib/payment-allocation';
+import { recordPurchase } from '@/lib/admission-purchase';
 import { GuardianPhoneError, requirePrimaryGuardianPhone } from '@/lib/guardian-phone';
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
@@ -51,9 +53,10 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       requirePrimaryGuardianPhone(family.guardians);
       const records = [];
 
-      for (const child of children) {
+      const amounts = allocateConfirmedAmount(confirmedAmount, children.length);
+      for (const [index, child] of children.entries()) {
         const priceType = child.priceType || data.priceType || 'FULL_PRICE';
-        const priceAmount = toPositiveInt(child.priceAmount, Math.round(confirmedAmount / children.length));
+        const priceAmount = toPositiveInt(child.priceAmount, amounts[index]);
         const student = await ensurePaidStudent(tx, family, child);
         const enrollment = await ensureConfirmedEnrollment(tx, {
           studentId: student.id,
@@ -91,8 +94,9 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         records.push(record);
       }
 
-      return { family, records };
-    });
+      const purchaseId = await recordPurchase(tx, records, confirmedAmount, sessionUser.userId);
+      return { family, records, purchaseId };
+    }, { isolationLevel: 'Serializable' });
 
     const primaryGuardian = result.family.guardians.find((guardian) => guardian.isPrimary && guardian.isActive && !guardian.needsReview);
     const crmResult = await syncPaidCustomerToCrm({
@@ -121,7 +125,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       orderBy: { createdAt: 'desc' },
     });
 
-    return NextResponse.json({ records, crmResult }, { status: 201 });
+    return NextResponse.json({ records, crmResult, purchaseId: result.purchaseId }, { status: 201 });
   } catch (error) {
     if (error instanceof GuardianPhoneError) return NextResponse.json({ error: error.message }, { status: 400 });
     return NextResponse.json(

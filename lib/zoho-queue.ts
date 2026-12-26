@@ -22,7 +22,7 @@ export function invoiceMatches(row: PrivatePayment, filters: typeof emptyFilters
   if (filters.to && (!row.paymentDate || row.paymentDate > filters.to)) return false;
   const search = filters.search.trim().toLowerCase();
   if (!search) return true;
-  const text = [row.number, row.payer, p?.guardian, p?.programme, p && 'Batch ' + p.batch,
+  const text = [row.number, row.payer, p?.purchaseId, p?.guardian, p?.programme, p && 'Batch ' + p.batch,
     ...(p?.learners.map(l => l.name) ?? [])].join(' ').toLowerCase();
   return search.split(/\s+/).every(word => text.includes(word));
 }
