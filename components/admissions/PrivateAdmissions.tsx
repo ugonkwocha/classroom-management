@@ -16,6 +16,10 @@ const choices: Record<Journey, string> = {
 };
 const link = 'inline-flex min-h-10 items-center gap-2 font-semibold text-blue-700 hover:underline';
 const muted = 'text-sm leading-relaxed text-slate-600';
+const lastChange = (row: PrivatePayment) => row.records[0]?.history[0]?.time ?? '';
+const savedAt = (time: string) => new Date(time).toLocaleString('en-GB', {
+  day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lagos',
+}) + ' WAT';
 
 function Payment({ row }: { row: PrivatePayment }) {
   return <div className="min-w-0 flex-1 space-y-1 break-words">
@@ -25,9 +29,10 @@ function Payment({ row }: { row: PrivatePayment }) {
   </div>;
 }
 
-export default function PrivateAdmissions({ rows, busy, lookup, save }: {
+export default function PrivateAdmissions({ rows, busy, remembered, lookup, save }: {
   rows: PrivatePayment[];
   busy: string;
+  remembered: boolean;
   lookup: (number: string) => Promise<{ foundKey?: string } | undefined>;
   save: (edit: PracticeEdit) => void;
 }) {
@@ -55,18 +60,22 @@ export default function PrivateAdmissions({ rows, busy, lookup, save }: {
     else if (result) setMissing(true);
   }
   function queue() {
+    const ordered = remembered ? [...rows].sort((a, b) => lastChange(b).localeCompare(lastChange(a))) : rows;
     return <>
       {selection?.key && <p role="alert" className="rounded-xl bg-amber-50 p-3 text-amber-950">This payment changed or is no longer fully paid. Its previous practice is closed.</p>}
       <div>
         <h3 className="text-lg font-bold">Private paid invoices · {rows.length}</h3>
-        <p className={muted}>New payments appear here automatically while this tab is visible.</p>
+        <p className={muted}>{remembered && ordered.some(lastChange) && 'Your most recently saved work appears first. '}New payments appear here automatically while this tab is visible.</p>
       </div>
-      {rows.map(item => {
+      {ordered.map(item => {
         const latest = item.records[0];
         const scenario = scenarios.find(d => d.journey === latest?.journey);
         return <article key={item.caseKey} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-4">
           <Payment row={item} />
-          {scenario && <p className="text-xs font-semibold text-slate-600">{scenario.journey} · {practiceStep(scenario, latest)}</p>}
+          {scenario && <div className="text-xs text-slate-600">
+            <p className="font-semibold">{scenario.journey} · {practiceStep(scenario, latest)}</p>
+            {remembered && lastChange(item) && <p className="mt-1">Saved {savedAt(lastChange(item))}</p>}
+          </div>}
           <button className={actionStyle + ' flex items-center gap-2'} onClick={() => open(item.caseKey, latest?.journey)}>
             {latest ? 'Resume Admissions' : 'Open Admissions'} <FiArrowRight />
           </button>
@@ -87,6 +96,7 @@ export default function PrivateAdmissions({ rows, busy, lookup, save }: {
   }
   function detail(payment: PrivatePayment) {
     const current = sample && practiceRecord(payment, sample);
+    const saved = current?.history[0]?.time;
     return <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <button className={link} onClick={() => open('')}><FiArrowLeft /> All private invoices</button>
@@ -95,7 +105,12 @@ export default function PrivateAdmissions({ rows, busy, lookup, save }: {
       <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-4">
         <Payment row={payment} />
       </div>
-      <p className="rounded-xl bg-blue-50 px-4 py-3 text-sm leading-relaxed text-blue-950">Only the payment above is real. Families, placements, WhatsApp replies and emails are simulated. Progress lasts for this private session.</p>
+      <div className="rounded-xl bg-blue-50 px-4 py-3 text-sm leading-relaxed text-blue-950">
+        <p>Only the payment above is real. Families, placements, WhatsApp replies and emails are simulated.</p>
+        <p role="status" className="mt-1 font-semibold">{!remembered ? 'Progress lasts for this private session.' :
+          busy === 'practice' ? 'Saving privately…' : saved ? 'Saved privately · ' + savedAt(saved) :
+            'Confirmed steps save automatically for your account in this browser.'}</p>
+      </div>
       {!sample ? <>
         <h3 className="text-lg font-bold">Choose an Admissions scenario</h3>
         <div className="grid gap-3 sm:grid-cols-2">{scenarios.map(d => {

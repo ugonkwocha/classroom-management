@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { NextRequest } from 'next/server';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AUTH_COOKIE_NAME, generateToken } from '@/lib/auth';
+import { openTrial } from '@/lib/zoho-trial-store';
 import prisma from '@/lib/prisma';
 import { GET, POST } from '@/app/api/portal/admissions/zoho/route';
 
@@ -57,6 +58,31 @@ async function connect() {
   expect(JSON.stringify(record)).not.toContain(cookie.value);
 }
 
+async function paidRows() {
+  await connect();
+  const { view } = await status();
+  returns(pages());
+  const lookup = await post({ action: 'lookup', started: view.started, number: previous.invoice_number });
+  expect(lookup.status).toBe(200);
+  return (await lookup.json()).view.rows;
+}
+
+async function edit(caseKey: string, journey: string, revision: number, command: object) {
+  const response = await post({ action: 'practice', caseKey, journey, revision, command });
+  expect(response.status).toBe(200);
+  return (await response.json()).view;
+}
+
+async function signBackIn(invoices = pages()) {
+  advance(5000);
+  login = generateToken(owner);
+  expect(await status()).toEqual({ view: null, resumable: true });
+  returns(grant); returns(profile); returns(invoices);
+  const response = await post({ action: 'resume' });
+  expect(response.status).toBe(200);
+  return (await response.json()).view.rows;
+}
+
 describe.skipIf(process.env.ZOHO_INTEGRATION_TESTS !== '1')('Remembered private Zoho connection', () => {
   beforeAll(() => {
     const db = new URL(process.env.DATABASE_URL || '');
@@ -78,6 +104,116 @@ describe.skipIf(process.env.ZOHO_INTEGRATION_TESTS !== '1')('Remembered private 
     await prisma.user.delete({ where: { id: owner.id } });
   });
   afterAll(async () => { await prisma.$disconnect(); });
+
+  it('restores an older payment, partial sibling placements, history and independent scenarios across logins', async () => {
+    const [old, fresh] = await paidRows();
+    await edit(old.caseKey, 'New parent', 0, { action: 'link' });
+    await edit(fresh.caseKey, 'Private plan', 0, { action: 'share' });
+    await edit(old.caseKey, 'Returning parent', 0, { action: 'returning', contact: '7610', confirmed: true,
+      selections: [{ child: 'Ada Okafor', course: 'Scratch 102' }, { child: 'Tobi Okafor', course: 'Python 101' }] });
+    const last = await edit(old.caseKey, 'Returning parent', 1, { action: 'place', child: 'Ada Okafor', group: 'Sat · 10 am' });
+    const record = await stored();
+    expect(JSON.stringify(record)).not.toMatch(/Ada Okafor|Returning parent|fictional-|Earlier payer|OLD-1|NEW-2/);
+    const data = openTrial({ userId: owner.id, tokenVersion: owner.tokenVersion }, device.split('=')[1], record.sealed);
+    expect(data.practice).toHaveLength(2);
+    expect(JSON.stringify(data)).not.toMatch(/Earlier payer|Current payer|OLD-1|NEW-2|fictional-access/);
+    expect(JSON.stringify(data)).not.toContain(old.caseKey);
+    expect(JSON.stringify(data.practice)).not.toMatch(/"total"|"currency"|"paymentDate"|"payer"/);
+    const [resumed, second] = await signBackIn();
+    expect(resumed.caseKey).not.toBe(old.caseKey);
+    expect(resumed.records).toEqual(last.rows[0].records);
+    expect(second.records).toEqual(last.rows[1].records);
+    expect(resumed.records[0].state.seats[1].group).toBeNull();
+    expect((await post({ action: 'practice', caseKey: old.caseKey, journey: 'Returning parent',
+      revision: 2, command: { action: 'reset' } })).status).toBe(409);
+    await edit(resumed.caseKey, 'Returning parent', 2, { action: 'place', child: 'Tobi Okafor', group: 'Sat · 1 pm' });
+    await edit(resumed.caseKey, 'New parent', 1, { action: 'reset' });
+    const [again] = await signBackIn();
+    expect(again.records[0].state.linkShared).toBe(false);
+    expect(again.records[1].state.seats.map(s => s.group)).toEqual(['Sat · 10 am', 'Sat · 1 pm']);
+    expect(await prisma.admissionsRehearsal.count()).toBe(0);
+  });
+
+  it('never revives saved work once a complete scan drops or changes a payment', async () => {
+    const [old, fresh] = await paidRows();
+    for (const row of [old, fresh]) await edit(row.caseKey, 'New parent', 0, { action: 'link' });
+    const result = await signBackIn({ code: 0, invoices: [
+      { ...previous, balance: 1 }, { ...paid, customer_name: 'Different payer' },
+    ] });
+    expect(result).toHaveLength(1);
+    expect(result[0].records).toEqual([]);
+    const restored = await signBackIn();
+    expect(restored.map(row => row.number)).toEqual(['NEW-2']);
+    expect(restored[0].records).toEqual([]);
+  });
+
+  it('keeps work through a failed scan without exposing stale payment details', async () => {
+    const [old] = await paidRows();
+    await edit(old.caseKey, 'New parent', 0, { action: 'link' });
+    advance(5000);
+    login = generateToken(owner);
+    returns(grant); returns(profile); returns({ code: 0, invoices: [paid], page_context: { has_more_page: true } });
+    returns({}, 503);
+    const failed = await post({ action: 'resume' });
+    expect(failed.status).toBe(422);
+    expect(await failed.text()).not.toMatch(/Earlier payer|Current payer|OLD-1|NEW-2|New parent/);
+    expect((await signBackIn())[0].records[0].state.linkShared).toBe(true);
+  });
+
+  it('does not let an older login overwrite more recent progress', async () => {
+    const [old] = await paidRows();
+    const priorLogin = login;
+    await edit(old.caseKey, 'New parent', 0, { action: 'link' });
+    const [resumed] = await signBackIn();
+    await edit(resumed.caseKey, 'New parent', 1, { action: 'register', course: 'Python 101' });
+    const stale = await POST(request({ action: 'practice', caseKey: old.caseKey, journey: 'New parent',
+      revision: 1, command: { action: 'reset' } }, priorLogin));
+    expect(stale.status).toBe(409);
+    expect((await signBackIn())[0].records[0].state.seats[0].course).toBe('Python 101');
+  });
+
+  it('preserves a step saved while a second login renews the connection', async () => {
+    const [old] = await paidRows();
+    advance(5000);
+    const otherLogin = generateToken(owner);
+    stub.mockImplementationOnce(async () => {
+      await edit(old.caseKey, 'New parent', 0, { action: 'link' });
+      return Response.json(grant);
+    });
+    returns(profile);
+    const conflict = await POST(request({ action: 'resume' }, otherLogin));
+    expect(conflict.status).toBe(409);
+    expect((await signBackIn())[0].records[0].state.linkShared).toBe(true);
+  });
+
+  it('never presents a failed database write as saved progress', async () => {
+    const [old] = await paidRows();
+    const write = vi.spyOn(prisma.privateZohoConnection, 'updateMany')
+      .mockRejectedValueOnce(new Error('fictional-storage-error'));
+    try {
+      const response = await post({ action: 'practice', caseKey: old.caseKey, journey: 'New parent',
+        revision: 0, command: { action: 'link' } });
+      expect(response.status).toBe(422);
+      expect(await response.text()).not.toContain('fictional-storage-error');
+      expect((await status()).view.rows[0].records).toEqual([]);
+    } finally {
+      write.mockRestore();
+    }
+    expect((await signBackIn()).map(row => row.number)).toEqual(['NEW-2']);
+  });
+
+  it('does not save steps in one-hour mode, even when Zoho issued a refresh token', async () => {
+    returns({ ...grant, refresh_token: 'fictional-refresh' }); returns(profile);
+    const pending = await (await post({ ...input, remember: false })).json();
+    returns(pages(false));
+    await post({ action: 'confirm', confirmation: pending.view.confirmation });
+    advance(65000); returns(pages());
+    const current = await (await post({ action: 'sync' })).json();
+    await edit(current.view.rows[0].caseKey, 'New parent', 0, { action: 'link' });
+    expect(await stored()).toBeNull();
+    login = generateToken(owner);
+    expect(await status()).toEqual({ view: null });
+  });
 
   it('renews after an hour with a form POST, keeps the original baseline and preserves placements', async () => {
     await connect();
@@ -103,7 +239,8 @@ describe.skipIf(process.env.ZOHO_INTEGRATION_TESTS !== '1')('Remembered private 
   });
 
   it('requires both the same owner and browser, including after a restart and new CMS login', async () => {
-    await connect();
+    const [, fresh] = await paidRows();
+    await edit(fresh.caseKey, 'New parent', 0, { action: 'link' });
     const second = await prisma.user.create({ data: { email: 'other@example.invalid', password: 'unused', firstName: 'Another',
       lastName: 'Person', role: 'SUPERADMIN' } });
     const another = generateToken(second);
@@ -113,7 +250,7 @@ describe.skipIf(process.env.ZOHO_INTEGRATION_TESTS !== '1')('Remembered private 
     advance(13000);
     login = generateToken(owner);
     expect((await POST(request({ action: 'resume' }, login, ''))).status).toBe(410);
-    expect(stub).toHaveBeenCalledTimes(3);
+    expect(stub).toHaveBeenCalledTimes(4);
     vi.resetModules();
     const restarted = await import('@/app/api/portal/admissions/zoho/route');
     expect(await (await restarted.GET(request())).json()).toEqual({ view: null, resumable: true });
@@ -121,7 +258,7 @@ describe.skipIf(process.env.ZOHO_INTEGRATION_TESTS !== '1')('Remembered private 
     const response = await restarted.POST(request({ action: 'resume' }));
     const result = await response.json();
     expect(result.view.rows.map(r => r.number)).toEqual(['NEW-2']);
-    expect(result.view.rows[0].records).toEqual([]);
+    expect(result.view.rows[0].records[0].state.linkShared).toBe(true);
     expect(response.headers.get('cache-control')).toContain('no-store');
     const disconnected = await restarted.POST(request({ action: 'disconnect' }));
     expect(disconnected.cookies.getAll()[0].maxAge).toBe(0);

@@ -2,7 +2,7 @@ import { initialState, invoices, nextStep, placed, ReviewError, transition,
   type Command, type Invoice, type RecordView } from './admissions-review';
 
 // These are practice choices, never inferred from a payment amount or a payer name.
-// Keep the shared exercise and its stored records separate from these session-only cases.
+// The shared exercise never reads or writes the private browser's checkpoints.
 export const scenarios = invoices.map(sample => sample.journey === 'Private plan'
   ? { ...sample, sessions: ['Tutor A · Mon & Wed · 4 pm', 'Tutor B · Tue & Thu · 5 pm'] }
   : sample);

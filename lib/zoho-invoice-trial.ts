@@ -32,7 +32,9 @@ type Connection = {
   organizationId: string;
 };
 export type Renewal = { clientId: string; clientSecret: string; refreshToken: string; organizationId: string };
-export type SavedTrial = { renewal: Renewal; baseline: string[]; started: number };
+// Never store the live invoice summary, access token or session-specific case key.
+type SavedPractice = Pick<PrivatePayment, 'id' | 'records'> & { fingerprint: string };
+export type SavedTrial = { renewal: Renewal; baseline: string[]; started: number; practice?: SavedPractice[] };
 export type PendingTrial = Connection & { view: ConfirmationView; renewal?: Renewal };
 export type Trial = Connection & {
   accessExpiresAt: number;
@@ -280,19 +282,38 @@ export async function startTrial(pending: PendingTrial, confirmation: unknown): 
 // Limit the cost of following accounts with several pages of historical payments.
 function interval(pages: number) { return Math.max(60000, pages * 15000); }
 
-// A prior invoice can be included only on an explicit, unique, full-number match.
-// The initial scan keeps IDs only. Never send a list of historical matches to the browser.
-export async function refreshTrial(trial: Trial, requestedNumber?: string) {
-  const { rows: results, pages } = await scan(trial.token, trial.organizationId, trial.baseline, requestedNumber);
+function fingerprint(row: PaidRow) {
+  return createHash('sha256').update(JSON.stringify([
+    row.id, row.number, row.payer, row.currency, row.total, row.paymentDate,
+  ])).digest('hex');
+}
+
+export function savedPractice(rows: PrivatePayment[]): SavedPractice[] {
+  return rows.filter(row => row.records.length).map(row => ({
+    id: row.id, fingerprint: fingerprint(row), records: row.records,
+  }));
+}
+
+// Earlier payments stay hidden unless explicitly looked up or resuming saved work.
+// Compare a fresh, complete paid list before restoring any records, even on restart.
+export async function refreshTrial(trial: Trial, requestedNumber?: string, restoring: SavedPractice[] = []) {
+  const saved = new Map(restoring.map(item => [item.id, item]));
+  const excluded = new Set(trial.baseline);
+  for (const id of saved.keys()) excluded.delete(id);
+  const { rows: results, pages } = await scan(trial.token, trial.organizationId, excluded, requestedNumber);
   const matches = requestedNumber ? results.filter(row => row.number === requestedNumber) : [];
   if (matches.length === 1) trial.baseline.delete(matches[0].id);
   const previous = new Map(trial.view.rows.map(row => [row.id, row]));
-  const rows = results.filter(row => !trial.baseline.has(row.id)).map(row => {
+  const rows: PrivatePayment[] = [];
+  for (const row of results) {
+    const checkpoint = saved.get(row.id);
+    const restore = checkpoint && checkpoint.fingerprint === fingerprint(row);
+    if (restore) trial.baseline.delete(row.id);
+    if (trial.baseline.has(row.id)) continue;
     const old = previous.get(row.id);
-    if (old && old.number === row.number && old.total === row.total && old.currency === row.currency &&
-        old.payer === row.payer && old.paymentDate === row.paymentDate) return old;
-    return { ...row, caseKey: randomUUID(), records: [] };
-  });
+    rows.push(old && fingerprint(old) === fingerprint(row) ? old :
+      { ...row, caseKey: randomUUID(), records: restore ? checkpoint.records : [] });
+  }
   const checked = Date.now();
   return {
     view: { ...trial.view, rows, checked, nextCheck: checked + interval(pages) },

@@ -122,7 +122,7 @@ export default function ZohoTest() {
     {resumable ? <div className={panel}>
       <p role="status">{busy ? 'Resuming your private Zoho connection…' : 'Your connection is saved. Try again when Zoho is available.'}</p>
       <button className={actionStyle} disabled={!!busy} onClick={() => run('status')}>Retry connection</button>
-      <button className="ml-3 font-semibold text-blue-700" disabled={!!busy} onClick={() => run('disconnect')}>Disconnect</button>
+      <Disconnect remembered busy={!!busy} clear={() => run('disconnect')} />
     </div> : view === undefined ? <p role="status">{error ? 'Refresh this page to retry.' : 'Checking your private session…'}</p> :
       !view ? <form className={panel} onSubmit={connect} method="post" autoComplete="off">
         <h3 className="text-lg font-bold">Connect your test business</h3>
@@ -151,7 +151,7 @@ export default function ZohoTest() {
           <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-blue-200 bg-blue-50 p-4">
             <input type="checkbox" name="remember" className="mt-1 h-4 w-4 shrink-0" />
             <span><strong className="block text-blue-950">Remember this browser</strong>
-              <span className="mt-1 block leading-6 text-slate-700">Renew Zoho automatically for your staging account on this browser. Choose this only on a personal device. Staging encrypts the renewal credentials and invoice comparison IDs until you disconnect or leave it unused for 30 days.</span>
+              <span className="mt-1 block leading-6 text-slate-700">On a personal device, renew Zoho automatically and save confirmed Admissions steps for your account. Staging encrypts your connection, invoice identifiers and practice progress. Disconnecting or 30 days of inactivity ends access.</span>
               <span className="mt-1 block text-slate-600">Leave unchecked for a one-hour test.</span>
             </span>
           </label>
@@ -167,7 +167,7 @@ export default function ZohoTest() {
           <p className={muted}>ID ending in {view.ending} · Matches the ID you entered</p>
         </div>
         <p className={muted}>Check the business name before starting. The test reads the paid invoice list. Earlier payments stay hidden unless you enter an exact invoice number.</p>
-        {view.remembered && <p className="rounded-xl bg-blue-50 p-3 text-blue-950">Confirming will remember this browser for your account and replace any previously remembered browser.</p>}
+        {view.remembered && <p className="rounded-xl bg-blue-50 p-3 text-blue-950">Confirming will remember this browser for your account. It replaces any previous browser connection and clears its saved practice.</p>}
         <div className="flex flex-wrap gap-3">
           <button type="button" className={actionStyle} disabled={!!busy} onClick={() => run('confirm', { confirmation: view.confirmation })}>
             {busy === 'confirm' ? 'Checking paid invoices…' : 'Confirm and start private test'}
@@ -179,7 +179,7 @@ export default function ZohoTest() {
           <div><h3 className="break-words text-lg font-bold">{view.organization}</h3>
             <p className={muted}>Organisation ending {view.ending} · {view.remembered ? 'This browser is remembered · Automatic renewal on' :
               'Session ends at ' + time(view.expiresAt)}</p></div>
-          <button className="rounded-lg border border-slate-300 px-3 py-2 font-semibold" disabled={!!busy} onClick={() => run('disconnect')}>Disconnect</button>
+          <Disconnect remembered={!!view.remembered} busy={!!busy} clear={() => run('disconnect')} />
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 p-4">
           <div><p role="status" className="font-bold">{busy === 'sync' ? 'Checking Zoho…' : error ? 'Check paused · Last results shown' : 'Watching for payments'}</p>
@@ -188,14 +188,28 @@ export default function ZohoTest() {
           <button className={actionStyle + ' inline-flex items-center gap-2'} disabled={!!busy || now < view.checked + 15000}
             onClick={() => run('sync')}><FiRefreshCw /> Check now</button>
         </div>
-        <PrivateAdmissions key={view.started} rows={view.rows} busy={busy}
+        <PrivateAdmissions key={view.started} rows={view.rows} busy={busy} remembered={!!view.remembered}
           lookup={number => run('lookup', { number, started: view.started })}
           save={edit => { void run('practice', edit); }} />
         <p className={muted}>Zoho supplies the payment status. No bank checks or messages are sent. {view.remembered ?
-          'You can sign out and return in this browser. Practice steps last for this login. Disconnect removes the saved connection.' :
+          'Sign back in here and choose Resume Admissions to continue from your last confirmed step. Disconnect clears saved practice and the connection.' :
           'Disconnecting or ending this session clears your practice.'}</p>
       </div>}
   </section>;
+}
+
+function Disconnect({ remembered, busy, clear }: { remembered: boolean; busy: boolean; clear: () => void }) {
+  const [warning, setWarning] = useState(false);
+  const style = 'rounded-lg border border-slate-300 px-3 py-2 font-semibold';
+  if (!warning) return <button className={style} disabled={busy}
+    onClick={() => remembered ? setWarning(true) : clear()}>Disconnect</button>;
+  return <div className="w-full space-y-2 rounded-xl bg-amber-50 p-3 text-amber-950">
+    <p role="alert">Disconnecting clears all saved private scenarios for this connection. To continue later, sign out of staging instead.</p>
+    <div className="flex flex-wrap gap-2">
+      <button className={style + ' bg-white'} disabled={busy} onClick={() => setWarning(false)}>Keep connection</button>
+      <button className={style + ' bg-red-700 text-white'} disabled={busy} onClick={clear}>Disconnect and clear progress</button>
+    </div>
+  </div>;
 }
 
 function Field({ title, name, secret }: { title: string; name: string; secret?: boolean }) {

@@ -5,15 +5,15 @@ import { reviewEnabled } from '@/lib/admissions-review-environment';
 import { rateLimit } from '@/lib/rate-limit';
 import { ReviewError } from '@/lib/admissions-review';
 import { editPractice } from '@/lib/zoho-admissions';
-import { refreshTrial, renewTrial, startTrial, verifyOrganization, ZohoAccessExpired, ZohoIssue, type PendingTrial, type Trial } from '@/lib/zoho-invoice-trial';
-import { browserSecret, forgetTrial, getBrowser, hasTrial, loadTrial, rememberTrial, setBrowser, updateTrial } from '@/lib/zoho-trial-store';
+import { refreshTrial, renewTrial, savedPractice, startTrial, verifyOrganization, ZohoAccessExpired, ZohoIssue, type PendingTrial, type Trial } from '@/lib/zoho-invoice-trial';
+import { browserSecret, forgetTrial, getBrowser, openTrial, readTrialSeal, rememberTrial, setBrowser, TrialConflict, updateTrial } from '@/lib/zoho-trial-store';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-// Invoice details and practice remain in the active login's memory, including
-// when a browser has permission to renew the connection after the login ends.
-type Slot = { trial?: PendingTrial | Trial; device?: string; busy: boolean; retryAt: number; timer?: NodeJS.Timeout };
+// Live summaries and case keys are login-specific. Only remembered browsers
+// save confirmed practice steps in the account's encrypted connection.
+type Slot = { trial?: PendingTrial | Trial; device?: string; sealHash?: string; busy: boolean; retryAt: number; timer?: NodeJS.Timeout };
 const sessions = new Map<string, Slot>();
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 function remove(key: string, slot: Slot) {
@@ -34,7 +34,8 @@ async function run(request: NextRequest) {
   const key = digest(actor.userId + ':' + cookie);
   const browser = getBrowser(request, actor);
   const loginExpiry = actor.exp * 1000;
-  const saved = !!browser && await hasTrial(actor, browser);
+  let sealed = browser && await readTrialSeal(actor, browser);
+  const saved = !!sealed;
   let slot = sessions.get(key);
   if ((slot?.trial && slot.trial.view.expiresAt <= Date.now()) ||
       (slot?.device && (!saved || slot.device !== digest(browser)))) {
@@ -42,7 +43,7 @@ async function run(request: NextRequest) {
     slot = undefined;
   }
   if (request.method === 'GET') {
-    if (!slot && saved) return reply({ view: null, resumable: true });
+    if (saved && (!slot || (slot.sealHash && slot.sealHash !== digest(sealed)))) return reply({ view: null, resumable: true });
     return reply({ view: slot?.trial?.view ?? null });
   }
 
@@ -76,7 +77,11 @@ async function run(request: NextRequest) {
     limit: practice ? 60 : lookup ? 3 : connect ? 5 : 8, windowMs: 60000 });
   if (limited) return limited;
   if (slot?.busy || (connect && (slot || saved))) return reply({ error: 'Another tab is connected or checking. Reload this tab.' }, 409);
-  if (resume && saved && slot?.device) return reply({ view: slot.trial.view });
+  if (resume && saved && slot?.device) {
+    if (slot.sealHash === digest(sealed)) return reply({ view: slot.trial.view });
+    remove(key, slot);
+    slot = undefined;
+  }
   if (resume && (!saved || slot)) return reply({ error: 'No saved connection for this browser.' }, 410);
   if (!connect && !resume && !slot) return reply({ view: null, resumable: saved,
     error: saved ? 'Reload to resume your saved connection.' : 'This test session ended. Connect again.' }, 410);
@@ -99,14 +104,6 @@ async function run(request: NextRequest) {
     slot.timer = setTimeout(() => remove(key, slot), Math.max(0, slot.trial.view.expiresAt - Date.now()));
     slot.timer.unref();
   };
-  const renew = async (prior?: Trial) => {
-    const stored = await loadTrial(actor, browser);
-    const updated = await renewTrial(stored, loginExpiry, prior);
-    if (ended()) throw new ZohoIssue('The session ended.');
-    await updateTrial(actor, browser, stored);
-    issueBrowser = browser;
-    return updated;
-  };
   try {
     if (connect) {
       slot.trial = await verifyOrganization(data);
@@ -121,20 +118,34 @@ async function run(request: NextRequest) {
       if (ended()) return expired();
       if (renewal) {
         const device = browserSecret();
-        await rememberTrial(actor, device, { renewal, baseline: [...trial.baseline], started: trial.view.started });
+        const initial = await rememberTrial(actor, device, { renewal, baseline: [...trial.baseline], started: trial.view.started });
         if (ended()) {
           await forgetTrial(actor, device);
           return expired();
         }
         issueBrowser = device;
         slot.device = digest(device);
+        slot.sealHash = digest(initial);
         trial.view.expiresAt = loginExpiry;
       }
       slot.trial = trial;
       scheduleExpiry();
     } else {
+      if (resume) slot.device = digest(browser);
+      const stored = slot.device ? openTrial(actor, browser, sealed) : undefined;
+      if (stored && slot.sealHash && slot.sealHash !== digest(sealed)) throw new TrialConflict();
+      const persist = async () => {
+        if (ended()) throw new ZohoIssue('The session ended.');
+        sealed = await updateTrial(actor, browser, sealed, stored);
+        slot.sealHash = digest(sealed);
+        issueBrowser = browser;
+      };
+      const renew = async (prior?: Trial) => {
+        const updated = await renewTrial(stored, loginExpiry, prior);
+        await persist();
+        return updated;
+      };
       if (resume) {
-        slot.device = digest(browser);
         slot.trial = await renew();
         scheduleExpiry();
       }
@@ -147,30 +158,54 @@ async function run(request: NextRequest) {
         if (due && !resume) trial = await renew(trial);
         let result: Awaited<ReturnType<typeof refreshTrial>>;
         try {
-          result = await refreshTrial(trial, number);
+          result = await refreshTrial(trial, number, resume ? stored.practice : undefined);
         } catch (err) {
           if (!(err instanceof ZohoAccessExpired) || !slot.device || due || resume) throw err;
           trial = await renew(trial);
           result = await refreshTrial(trial, number);
+        }
+        // An incomplete scan throws above. Only a complete scan may retire
+        // progress for a missing, changed or no-longer-paid invoice.
+        if (stored?.practice?.length) {
+          const remaining = savedPractice(result.view.rows);
+          if (remaining.length < stored.practice.length) {
+            stored.practice = remaining;
+            await persist();
+          }
         }
         trial.view = result.view;
         slot.trial = trial;
         foundKey = result.foundKey;
       }
       if (ended()) return expired();
-      if (practice) editPractice(trial.view.rows, data);
+      if (practice) {
+        // editPractice replaces the row's records. Publish the new view only
+        // after the encrypted write succeeds, including when restarting a case.
+        const rows = trial.view.rows.map(row => ({ ...row }));
+        editPractice(rows, data);
+        if (stored) {
+          stored.practice = savedPractice(rows);
+          await persist();
+        }
+        trial.view.rows = rows;
+      }
     }
     if (ended()) return expired();
     const result = reply({ view: slot.trial.view, foundKey });
     return issueBrowser ? setBrowser(result, actor, issueBrowser) : result;
   } catch (err) {
     if (ended()) return expired();
+    if (err instanceof TrialConflict) {
+      remove(key, slot);
+      return reply({ error: 'Your private test changed. Reload to see the latest saved step.', resumable: true }, 409);
+    }
     if (err instanceof ReviewError) return reply({ error: err.message, view: slot.trial.view }, 409);
-    const issue = err instanceof ZohoIssue ? err : new ZohoIssue('Unable to check Zoho. Try again.');
+    const issue = err instanceof ZohoIssue ? err : new ZohoIssue(practice ?
+      'Could not confirm this step was saved. Reload the test before retrying.' : 'Unable to check Zoho. Try again.');
     if (!slot.trial || issue.expired || resume) remove(key, slot);
     else slot.retryAt = Date.now() + 60000;
     if (issue.expired && slot.device && browser) {
-      await forgetTrial(actor, browser);
+      await forgetTrial(actor, browser, sealed);
       return setBrowser(reply({ view: null, error: issue.message }, 410), actor);
     }
     if (resume) return reply({ error: issue.message, resumable: true }, 422);

@@ -48,29 +48,27 @@ export async function rememberTrial(owner: Owner, browser: string, data: SavedTr
   await prisma.privateZohoConnection.upsert({
     where: { ownerId: owner.userId }, create: record, update: record,
   });
+  return record.sealed;
 }
 
-export async function hasTrial(owner: Owner, browser: string) {
+export async function readTrialSeal(owner: Owner, browser: string) {
   const record = await prisma.privateZohoConnection.findFirst({
-    where: binding(owner, browser), select: { expiresAt: true },
+    where: binding(owner, browser), select: { expiresAt: true, sealed: true },
   });
   if (record && record.expiresAt.getTime() <= Date.now()) {
     await prisma.privateZohoConnection.deleteMany({
       where: { ...binding(owner, browser), expiresAt: { lte: new Date() } },
     });
-    return false;
+    return undefined;
   }
-  return !!record;
+  return record?.sealed;
 }
 
-export async function loadTrial(owner: Owner, browser: string): Promise<SavedTrial> {
-  const record = await prisma.privateZohoConnection.findFirst({
-    where: { ...binding(owner, browser), expiresAt: { gt: new Date() } }, select: { sealed: true },
-  });
-  if (!record) throw unavailable();
+export function openTrial(owner: Owner, browser: string, sealed: string): SavedTrial {
+  if (!sealed) throw unavailable();
   const secret = key(owner, browser);
   try {
-    const buffer = Buffer.from(record.sealed, 'base64');
+    const buffer = Buffer.from(sealed, 'base64');
     const decipher = createDecipheriv('aes-256-gcm', secret, buffer.subarray(0, 12));
     decipher.setAuthTag(buffer.subarray(12, 28));
     const plain = Buffer.concat([decipher.update(buffer.subarray(28)), decipher.final()]);
@@ -80,16 +78,21 @@ export async function loadTrial(owner: Owner, browser: string): Promise<SavedTri
   }
 }
 
-// Only the initial, confirmed opt-in can insert a row. An in-flight refresh
-// cannot recreate a deleted connection or overwrite a newer browser binding.
-export async function updateTrial(owner: Owner, browser: string, data: SavedTrial) {
+export class TrialConflict extends Error {}
+
+// A renewal, restart or practice edit may race another login. Write only over
+// the exact ciphertext we read, never over newer work or a disconnected trial.
+export async function updateTrial(owner: Owner, browser: string, previous: string, data: SavedTrial) {
+  if (!previous) throw unavailable();
+  const sealed = seal(owner, browser, data);
   const result = await prisma.privateZohoConnection.updateMany({
-    where: { ...binding(owner, browser), expiresAt: { gt: new Date() } },
-    data: { sealed: seal(owner, browser, data), expiresAt: expiry() },
+    where: { ...binding(owner, browser), sealed: previous, expiresAt: { gt: new Date() } },
+    data: { sealed, expiresAt: expiry() },
   });
-  if (!result.count) throw unavailable();
+  if (!result.count) throw new TrialConflict();
+  return sealed;
 }
 
-export async function forgetTrial(owner: Owner, browser: string) {
-  await prisma.privateZohoConnection.deleteMany({ where: binding(owner, browser) });
+export async function forgetTrial(owner: Owner, browser: string, previous?: string) {
+  await prisma.privateZohoConnection.deleteMany({ where: { ...binding(owner, browser), sealed: previous } });
 }

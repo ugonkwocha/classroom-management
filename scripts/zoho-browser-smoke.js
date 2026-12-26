@@ -52,7 +52,7 @@ module.exports = async function zohoSmoke({ admin, superPage: page, base, call, 
     const now = Date.now();
     if (action === 'resume') {
       needsResume = false;
-      view = { ...view, rows: [{ ...sample, records: [] }] };
+      view = { ...view, rows: [...view.rows].reverse().map(row => ({ ...row, caseKey: row.caseKey + '-resumed' })) };
     }
     if (action === 'connect') return route.fulfill({ json: { view: { stage: 'confirm', remembered: data.remember, organization: 'Demo Studio Ltd.',
       ending: '4127', confirmation: 'sample-lookup', expiresAt: now + 3600000 } } });
@@ -117,6 +117,7 @@ module.exports = async function zohoSmoke({ admin, superPage: page, base, call, 
     await page.getByLabel('Class for Ife James').selectOption({ index: 1 });
     await click('Place Ife James');
     await page.getByText('Placed · Email simulated').waitFor();
+    await page.getByText(/Saved privately/).waitFor();
     await page.getByText(/Preview placement email/).click();
     await page.getByText(/Ife James has a place in Python 101/).waitFor();
     await capture('zoho-placed-mobile');
@@ -147,6 +148,17 @@ module.exports = async function zohoSmoke({ admin, superPage: page, base, call, 
     for (const child of ['Ada Okafor', 'Tobi Okafor']) {
       await page.getByLabel('Class for ' + child).selectOption({ index: 1 });
       await click('Place ' + child);
+      if (child === 'Ada Okafor') {
+        await page.getByText('Placed · Email simulated').waitFor();
+        needsResume = true;
+        await page.reload();
+        await page.getByText(/Returning parent · 1 of 2 placed/).waitFor();
+        await capture('zoho-resume');
+        await page.getByRole('button', { name: 'Resume Admissions' }).first().click();
+        await page.getByText('Placed · Email simulated').waitFor();
+        await page.getByLabel('Class for Tobi Okafor').waitFor();
+        await capture('zoho-partial');
+      }
     }
     await page.getByText('Placed · Email simulated').nth(1).waitFor();
     await capture('zoho-siblings');
@@ -173,10 +185,15 @@ module.exports = async function zohoSmoke({ admin, superPage: page, base, call, 
     needsResume = true;
     await page.reload();
     await page.getByText(/Automatic renewal on/).waitFor();
-    await page.getByRole('button', { name: 'Open Admissions' }).waitFor();
+    await page.getByText(/Private plan · Tutor needed/).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Resume Admissions' }).count(), 2);
     assert.equal(actions.at(-1), 'resume');
     assert.equal(actions.filter(action => action === 'connect').length, 2);
-    await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
+    await click('Disconnect');
+    await click('Keep connection');
+    assert.equal(actions.at(-1), 'resume');
+    await click('Disconnect');
+    await click('Disconnect and clear progress');
     await start.waitFor();
     assert.equal(await page.getByText('TEST-02').count(), 0);
     assert.deepEqual(actions.slice(0, 4), ['connect', 'connect', 'confirm', 'sync']);
@@ -189,5 +206,5 @@ module.exports = async function zohoSmoke({ admin, superPage: page, base, call, 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(base + '/?tab=dashboard');
   }
-  console.log('PASS  Private Zoho auto-check, earlier payment, four placements, browser opt-in, automatic resume and disconnect without shared writes');
+  console.log('PASS  Private Zoho auto-check, earlier payment, four placements, private resume between siblings and confirmed disconnect without shared writes');
 };

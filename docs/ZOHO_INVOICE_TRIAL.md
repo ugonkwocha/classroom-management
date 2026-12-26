@@ -6,7 +6,7 @@ Use the other business’s authorised **.com** login. Leave the academy login, i
 
 ## Connect on a personal browser
 
-Choose **Remember this browser** to keep the connection across hourly access-token expiry, CMS sign-ins and staging restarts. Only your Super-admin account in the browser profile you used to connect can resume it. On a shared computer, leave this option unchecked for a temporary test lasting up to an hour. A previous temporary connection cannot be upgraded because the CMS discarded its refresh token.
+Choose **Remember this browser** to keep the connection and confirmed Admissions steps across hourly access-token expiry, CMS sign-ins and staging restarts. Only your Super-admin account in the browser profile you used to connect can resume it. On a shared computer, leave this option unchecked for a temporary test lasting up to an hour. A previous temporary connection cannot be upgraded because the CMS discarded its refresh token.
 
 1. In [Zoho Invoice](https://invoice.zoho.com/), open the organisation menu and select **Manage Organizations**. Copy the approved business’s full numeric [organisation ID](https://www.zoho.com/invoice/api/v3/introduction/) into staging. The business can share a contact email with the academy. Leave the contact settings unchanged.
 2. In the same Zoho profile, open the [Zoho API Console](https://api-console.zoho.com/). Select **Self Client**. If you need to create one, follow [Zoho’s Self Client instructions](https://www.zoho.com/developer/oauth/self-client/overview.html). Leave existing app credentials and integrations intact.
@@ -21,8 +21,9 @@ Choose **Remember this browser** to keep the connection across hourly access-tok
 ### Return to the private test
 
 - Sign back in to staging in the same browser profile and reopen **Zoho test · Private**. The CMS uses [Zoho’s Self Client refresh flow](https://www.zoho.com/developer/oauth/self-client/authorization-code-flow.html) as needed. You can close the tab or sign out without disconnecting Zoho.
-- Reconnecting on another browser with **Remember this browser** replaces the old binding for this account. Clearing cookies, changing the account security version, or going 30 days without renewal requires a fresh connection. Signing in as a different person on the same browser does not unlock the connection.
-- **Disconnect** removes the saved connection from staging and clears the browser binding. This does not change Zoho's account settings. To revoke the grant at Zoho as well, use the provider's account controls.
+- A browser already showing **Automatic renewal on** saves new steps automatically. The earlier release kept steps only in memory, so it cannot restore steps from before this update.
+- Reconnecting on another browser with **Remember this browser** replaces the old connection and its practice. Clearing cookies, changing the account security version, or going 30 days without renewal or a save requires a fresh connection. Signing in as a different person on the same browser does not unlock the connection.
+- **Disconnect → Disconnect and clear progress** removes the saved connection and all its private exercises from staging. To keep your work, choose **Keep connection** and sign out instead. This does not change Zoho's account settings. To revoke the grant at Zoho as well, use the provider's account controls.
 - If Zoho is temporarily unavailable, retry after a minute. If it revokes the grant, reconnect with a new code.
 
 ## If Zoho declines the connection
@@ -55,7 +56,13 @@ The green panel shows the real invoice number, payer, currency, amount and avail
 | Returning parent | Find the sample family, select two children and their courses, confirm the choices and enrol. Place each child separately. |
 | Private plan | Choose a fictional tutor and recurring time for the sample eight-lesson plan, then place the learner. No tutor booking is made. |
 
-Use **Share invoice** to simulate a WhatsApp reply. After placing a child, expand **Preview placement email**. Use **Change scenario** to try another journey. **Restart sample** resets only the selected exercise. Reopening the same private session restores the latest saved step for each scenario. Unsaved choices are temporary.
+Use **Share invoice** to simulate a WhatsApp reply. After placing a child, expand **Preview placement email**. Use **Change scenario** to try another journey. **Restart sample** resets only the selected exercise and retains its history.
+
+### Resume your work
+
+1. With **Automatic renewal on**, confirm a step and wait for **Saved privately**. For example, enrol two siblings and place one. Opening a form or selecting an option without submitting it does not save a step.
+2. Sign out of staging. Return to this tab with the same account and browser profile. Allow the CMS to recheck the payment in Zoho.
+3. Find **Returning parent · 1 of 2 placed**. The most recently saved invoice appears first. Choose **Resume Admissions** and place the second child. **Change scenario** opens any other saved exercises for that payment.
 
 ## Check payment detection
 
@@ -69,9 +76,10 @@ Keep the private tab visible. When the business next receives payment, follow it
 | A new or older invoice becomes fully paid | The next check shows its number, customer name, amount, currency and available payment date. |
 | Refresh the tab or select **Check now** | Each currently paid invoice appears once. |
 | Open another staff account, another Super-admin account or an unremembered browser | It cannot read or edit your private results. The shared trial still uses only sample invoices. |
-| Keep the remembered test open for more than an hour | The next check renews access when needed without repeating the code exchange. Practice steps remain in the active CMS login. |
-| Sign out and back in with the remembered browser | The original comparison is restored. Practice starts fresh. Re-enter the exact number for a payment that predates the original connection. |
-| Select **Disconnect** | Staging clears the connection and returns to setup. This does not change Zoho’s settings. |
+| Keep the remembered test open for more than an hour | The next check renews access when needed without repeating the code exchange. |
+| Sign out and back in with the remembered browser | After checking Zoho, the test restores saved scenarios and history. Earlier invoices with saved steps return automatically. Look up an earlier payment again if you only viewed it. |
+| Zoho cannot complete a scan | Retry once Zoho is available. An incomplete scan preserves saved work. |
+| Confirm **Disconnect and clear progress** | Staging clears the connection and practice and returns to setup. Zoho settings remain unchanged. |
 
 ## Boundaries of this release
 
@@ -79,5 +87,6 @@ Keep the private tab visible. When the business next receives payment, follow it
 - Each check reads the paid list, including historical invoice summaries. The first scan keeps only paid IDs for comparison. A newly paid invoice or an explicitly selected earlier invoice must have paid status, a positive total and zero balance. If the invoice disappears or its payment details change, the next successful refresh discards the associated practice. The test requests up to ten pages of 200 records per check and stops if it cannot read the full list.
 - Refresh runs every 60 to 150 seconds while the tab is visible. Returning to the screen during the same session checks for newly paid invoices. It does not run a background worker or install a webhook.
 - A temporary connection discards the client secret, grant code and refresh token after setup. It ends after up to an hour, on CMS sign-in expiry or a server restart.
-- Remembering a browser saves an encrypted record of the client credentials, refresh token, approved organisation ID, original comparison IDs and start time in the staging database. The browser receives a random Secure, HttpOnly, SameSite=Strict cookie. Decryption also requires the staging application secret and the same account and security version. A successful renewal extends the 30-day limit. Expired records are unusable and are pruned on access or the next save. No customer names, amounts, access tokens or practice records go into this table.
-- Practice progress lives only in the initiating session on the server. Disconnect, expiry or a server restart clears it. The exercise has no access to real family matching, enrolment, placement, tutor bookings, PDF forwarding, email, WhatsApp or Meta actions. No payments or progress enter the shared staff queue.
+- Remembering a browser saves an encrypted record of the client credentials, refresh token, approved organisation ID, original comparison IDs and start time in the staging database. Each practised invoice adds its ID, a fingerprint of the payment details and the validated sample scenarios with their most recent 15 events each. The CMS reads actual payer names, invoice numbers, amounts and dates afresh. It keeps those values and access tokens out of the saved record.
+- The browser receives a random Secure, HttpOnly, SameSite=Strict cookie. Decryption also requires the staging application secret and the same account and security version. A successful renewal or progress save extends the 30-day limit. Expired records are unusable and are pruned on access or the next connection.
+- The exercise has no access to real family matching, enrolment, placement, tutor bookings, PDF forwarding, email, WhatsApp or Meta actions. No payments or progress enter the shared staff queue.
