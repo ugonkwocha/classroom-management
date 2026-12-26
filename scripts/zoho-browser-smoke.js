@@ -21,6 +21,8 @@ module.exports = async function zohoSmoke({ admin, superPage: page, base, call, 
   await page.getByRole('link', { name: /Zoho test/ }).click();
   const start = page.getByRole('button', { name: 'Check organisation', exact: true });
   await start.waitFor();
+  const remember = page.getByRole('checkbox', { name: /Remember this browser/ });
+  assert.equal(await remember.isChecked(), false);
   await page.getByText(/A shared contact email is fine/).waitFor();
   assert.equal(await page.getByLabel('Organisation name', { exact: true }).count(), 0);
   const capture = async name => {
@@ -38,9 +40,9 @@ module.exports = async function zohoSmoke({ admin, superPage: page, base, call, 
   const sample = { id: '310', caseKey: 'new-payment', records: [], number: 'TEST-02', payer: 'Demo payer',
     currency: 'CAD', total: 450, paymentDate: '2026-12-01' };
   const old = { ...sample, id: '120', caseKey: 'old-payment', records: [], number: 'TEST-01', currency: 'NGN', total: 60000 };
-  let view = null;
+  let view = null, needsResume = false;
   const fixture = async route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: { view } });
+    if (route.request().method() === 'GET') return route.fulfill({ json: needsResume ? { view: null, resumable: true } : { view } });
     const data = route.request().postDataJSON();
     const { action, confirmation } = data;
     actions.push(action);
@@ -48,11 +50,15 @@ module.exports = async function zohoSmoke({ admin, superPage: page, base, call, 
       error: 'Zoho rejected the one-time code. It may be expired, already used or copied incorrectly.',
     } });
     const now = Date.now();
-    if (action === 'connect') return route.fulfill({ json: { view: { stage: 'confirm', organization: 'Demo Studio Ltd.',
+    if (action === 'resume') {
+      needsResume = false;
+      view = { ...view, rows: [{ ...sample, records: [] }] };
+    }
+    if (action === 'connect') return route.fulfill({ json: { view: { stage: 'confirm', remembered: data.remember, organization: 'Demo Studio Ltd.',
       ending: '4127', confirmation: 'sample-lookup', expiresAt: now + 3600000 } } });
     if (action === 'confirm') {
       assert.equal(confirmation, 'sample-lookup');
-      view = { stage: 'watching', organization: 'Demo Studio Ltd.', ending: '4127', started: now - 5000, expiresAt: now + 3600000,
+      view = { stage: 'watching', remembered: true, organization: 'Demo Studio Ltd.', ending: '4127', started: now - 5000, expiresAt: now + 3600000,
         checked: now, nextCheck: now + 1000, rows: [] };
     }
     if (action === 'sync') view = { ...view, rows: [sample], checked: now, nextCheck: now + 60000 };
@@ -89,7 +95,9 @@ module.exports = async function zohoSmoke({ admin, superPage: page, base, call, 
     await capture('zoho-retry');
     await page.getByLabel('Client secret', { exact: true }).fill('fictional-secret');
     await page.getByLabel('One-time code', { exact: true }).fill('fictional-retry');
+    await remember.check();
     await start.click();
+    await page.getByText(/Confirming will remember this browser/).waitFor();
     await page.getByText('Demo Studio Ltd.', { exact: true }).waitFor();
     await page.getByText(/ID ending in 4127/).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Check now' }).count(), 0);
@@ -97,6 +105,7 @@ module.exports = async function zohoSmoke({ admin, superPage: page, base, call, 
     await capture('zoho-confirm');
     await page.getByRole('button', { name: 'Confirm and start private test' }).click();
     await page.getByText('Watching for payments').waitFor();
+    await page.getByText(/Automatic renewal on/).waitFor();
     await page.getByText('TEST-02').waitFor();
     await capture('zoho-result-mobile');
     await click('Open Admissions');
@@ -161,6 +170,12 @@ module.exports = async function zohoSmoke({ admin, superPage: page, base, call, 
     await click('Change scenario');
     await click(/Returning parent/);
     await page.getByText('Placed · Email simulated').nth(1).waitFor();
+    needsResume = true;
+    await page.reload();
+    await page.getByText(/Automatic renewal on/).waitFor();
+    await page.getByRole('button', { name: 'Open Admissions' }).waitFor();
+    assert.equal(actions.at(-1), 'resume');
+    assert.equal(actions.filter(action => action === 'connect').length, 2);
     await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
     await start.waitFor();
     assert.equal(await page.getByText('TEST-02').count(), 0);
@@ -174,5 +189,5 @@ module.exports = async function zohoSmoke({ admin, superPage: page, base, call, 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(base + '/?tab=dashboard');
   }
-  console.log('PASS  Private Zoho auto-check, earlier payment, four placement scenarios, reload and disconnect without shared writes');
+  console.log('PASS  Private Zoho auto-check, earlier payment, four placements, browser opt-in, automatic resume and disconnect without shared writes');
 };

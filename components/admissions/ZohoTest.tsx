@@ -19,6 +19,7 @@ export default function ZohoTest() {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(false);
+  const [resumable, setResumable] = useState(false);
   const [copied, setCopied] = useState('');
   const [now, setNow] = useState(Date.now);
   const pending = useRef(false);
@@ -29,17 +30,31 @@ export default function ZohoTest() {
     pending.current = true;
     setBusy(action);
     setError('');
+    let restoring = false;
     try {
-      const response = await fetchWithAuth(endpoint, { cache: 'no-store', ...(action !== 'status' && {
+      let response = await fetchWithAuth(endpoint, { cache: 'no-store', ...(action !== 'status' && {
         method: 'POST', body: JSON.stringify({ ...fields, action }),
       }) });
-      const result = await response.json();
+      let result = await response.json();
+      if (result.resumable && action !== 'disconnect') {
+        restoring = true;
+        setBusy('resume');
+        setView(null);
+        setResumable(true);
+        response = await fetchWithAuth(endpoint, { cache: 'no-store', method: 'POST', body: JSON.stringify({ action: 'resume' }) });
+        result = await response.json();
+      }
+      setResumable(restoring && !response.ok && ![401, 403, 410].includes(response.status));
       if (!response.ok) {
         if ([401, 403, 404, 410].includes(response.status)) setView(null);
         else if (response.status === 409 && result.view) setView(result.view);
         setError(result.error || 'Unable to check Zoho right now.');
       } else {
         setView(result.view);
+        if (restoring && (action === 'lookup' || action === 'practice')) {
+          setError('Your connection resumed. Open the invoice again to repeat the last step.');
+          return;
+        }
         return { foundKey: result.foundKey as string | undefined };
       }
     } catch {
@@ -76,7 +91,8 @@ export default function ZohoTest() {
       setNow(stamp);
       if (stamp >= view.expiresAt) {
         setView(null);
-        setError('This private session has ended. Use a new code to start another test.');
+        setError(view.remembered && view.stage === 'watching' ? 'Sign in to staging again in this browser to resume Zoho.' :
+          'This private session has ended. Use a new code to start another test.');
       } else if (view.stage === 'watching' && stamp >= view.nextCheck && !document.hidden && !error) {
         void run('sync');
       }
@@ -89,7 +105,7 @@ export default function ZohoTest() {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
-    const fields = { ...Object.fromEntries(data), confirmed: data.get('confirmed') === 'on' };
+    const fields = { ...Object.fromEntries(data), confirmed: data.get('confirmed') === 'on', remember: data.has('remember') };
     for (const field of form.querySelectorAll<HTMLInputElement>('input[type=password]')) field.value = '';
     void run('connect', fields);
   }
@@ -97,15 +113,19 @@ export default function ZohoTest() {
   return <section ref={panelRef} className="min-w-0 scroll-mt-20 space-y-4 text-sm text-slate-900" aria-label="Private Zoho test">
     <div className="rounded-2xl bg-[#082850] p-5 text-white">
       <h2 className="flex items-center gap-2 text-lg font-bold"><FiLock /> Private Zoho test</h2>
-      <p className="mt-1 leading-6 text-blue-100">Only this signed-in session can see your invoices and Admissions practice. Nothing enters the shared queue or changes in Zoho.</p>
+      <p className="mt-1 leading-6 text-blue-100">Your invoices and Admissions practice stay private. Nothing enters the shared queue or changes in Zoho.</p>
     </div>
     {error && <div role="alert" className="space-y-2 rounded-xl bg-amber-50 p-4 text-amber-950">
       <p className="font-semibold">{error}</p>
       {retry && !view && <p>For privacy, the form cleared the client secret and one-time code. Paste the secret again first. If the code was sent or has expired, generate a new one last. Never share either value in chat.</p>}
     </div>}
-    {view === undefined ? <p role="status">{error ? 'Refresh this page to retry.' : 'Checking your private session…'}</p> :
+    {resumable ? <div className={panel}>
+      <p role="status">{busy ? 'Resuming your private Zoho connection…' : 'Your connection is saved. Try again when Zoho is available.'}</p>
+      <button className={actionStyle} disabled={!!busy} onClick={() => run('status')}>Retry connection</button>
+      <button className="ml-3 font-semibold text-blue-700" disabled={!!busy} onClick={() => run('disconnect')}>Disconnect</button>
+    </div> : view === undefined ? <p role="status">{error ? 'Refresh this page to retry.' : 'Checking your private session…'}</p> :
       !view ? <form className={panel} onSubmit={connect} method="post" autoComplete="off">
-        <h3 className="text-lg font-bold">Connect another business for up to one hour</h3>
+        <h3 className="text-lg font-bold">Connect your test business</h3>
         <p className={muted}>Use your other business’s .com login. You’ll see the name Zoho returns for the ID you enter. No invoices are requested until you confirm the business.</p>
         <fieldset disabled={!!busy} className="min-w-0 space-y-4">
           <legend className="mb-2 font-semibold">1. Identify the organisation</legend>
@@ -128,7 +148,13 @@ export default function ZohoTest() {
             <span role="status">{copied}</span>
           </div>
           <Field title="One-time code" name="code" secret />
-          <p className={muted}>The server exchanges the code once. It keeps only the temporary access token, prior paid IDs and new invoice summaries in memory. It discards the client secret and refresh token. Disconnect to clear the session.</p>
+          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-blue-200 bg-blue-50 p-4">
+            <input type="checkbox" name="remember" className="mt-1 h-4 w-4 shrink-0" />
+            <span><strong className="block text-blue-950">Remember this browser</strong>
+              <span className="mt-1 block leading-6 text-slate-700">Renew Zoho automatically for your staging account on this browser. Choose this only on a personal device. Staging encrypts the renewal credentials and invoice comparison IDs until you disconnect or leave it unused for 30 days.</span>
+              <span className="mt-1 block text-slate-600">Leave unchecked for a one-hour test.</span>
+            </span>
+          </label>
           <label className="flex items-start gap-2"><input type="checkbox" name="confirmed" required className="mt-0.5 h-4 w-4 shrink-0" />
             I’m authorised to test this business’s invoices. I selected a separate business and excluded the academy account.</label>
           <button type="submit" className={actionStyle}>{busy === 'connect' ? 'Checking organisation…' : 'Check organisation'}</button>
@@ -141,6 +167,7 @@ export default function ZohoTest() {
           <p className={muted}>ID ending in {view.ending} · Matches the ID you entered</p>
         </div>
         <p className={muted}>Check the business name before starting. The test reads the paid invoice list. Earlier payments stay hidden unless you enter an exact invoice number.</p>
+        {view.remembered && <p className="rounded-xl bg-blue-50 p-3 text-blue-950">Confirming will remember this browser for your account and replace any previously remembered browser.</p>}
         <div className="flex flex-wrap gap-3">
           <button type="button" className={actionStyle} disabled={!!busy} onClick={() => run('confirm', { confirmation: view.confirmation })}>
             {busy === 'confirm' ? 'Checking paid invoices…' : 'Confirm and start private test'}
@@ -150,7 +177,8 @@ export default function ZohoTest() {
       </div> : <div className={panel}>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div><h3 className="break-words text-lg font-bold">{view.organization}</h3>
-            <p className={muted}>Organisation ending {view.ending} · Session ends at {time(view.expiresAt)}</p></div>
+            <p className={muted}>Organisation ending {view.ending} · {view.remembered ? 'This browser is remembered · Automatic renewal on' :
+              'Session ends at ' + time(view.expiresAt)}</p></div>
           <button className="rounded-lg border border-slate-300 px-3 py-2 font-semibold" disabled={!!busy} onClick={() => run('disconnect')}>Disconnect</button>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 p-4">
@@ -163,7 +191,9 @@ export default function ZohoTest() {
         <PrivateAdmissions key={view.started} rows={view.rows} busy={busy}
           lookup={number => run('lookup', { number, started: view.started })}
           save={edit => { void run('practice', edit); }} />
-        <p className={muted}>Zoho supplies the payment status. No bank checks or messages are sent. Disconnecting or ending this session clears your practice.</p>
+        <p className={muted}>Zoho supplies the payment status. No bank checks or messages are sent. {view.remembered ?
+          'You can sign out and return in this browser. Practice steps last for this login. Disconnect removes the saved connection.' :
+          'Disconnecting or ending this session clears your practice.'}</p>
       </div>}
   </section>;
 }

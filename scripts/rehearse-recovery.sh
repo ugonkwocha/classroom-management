@@ -30,7 +30,7 @@ base="postgresql://$PGUSER:$PGPASSWORD@$PGHOST:$PGPORT"
 db() { export DATABASE_URL="$base/$1"; }
 start() { node scripts/init-db.js >"$work/start.log" 2>&1 || { tail -20 "$work/start.log"; return 1; }; }
 manifest() { node scripts/recovery-fixture.js manifest > "$work/$1.json"; }
-for name in academy_empty academy_original academy_restored academy_family_test academy_mfa_test; do
+for name in academy_empty academy_original academy_restored academy_family_test academy_mfa_test academy_zoho_test; do
   createdb "$name"
 done
 
@@ -89,4 +89,7 @@ start
 FAMILY_INTEGRATION_TESTS=1 node_modules/.bin/vitest run tests/family-integration.test.ts
 db academy_mfa_test
 start
-MFA_INTEGRATION_TESTS=1 node_modules/.bin/vitest run --exclude tests/family-integration.test.ts
+MFA_INTEGRATION_TESTS=1 node_modules/.bin/vitest run --exclude tests/family-integration.test.ts --exclude tests/zoho-persistence.test.ts
+db academy_zoho_test
+start
+ZOHO_INTEGRATION_TESTS=1 node_modules/.bin/vitest run tests/zoho-persistence.test.ts

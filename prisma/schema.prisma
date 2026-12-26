@@ -38,6 +38,7 @@ model User {
   confirmedRegistrationImports ConfirmedRegistrationImport[] @relation("ConfirmedRegistrationImporter")
   paymentProofs                PaymentProof[]                @relation("PaymentProofUploader")
   admissionsRehearsals         AdmissionsRehearsal[]
+  privateZohoConnection        PrivateZohoConnection?
   importActivityLogs           ImportActivityLog[]           @relation("ImportActivityActor")
   claimedEnrollments           ProgramEnrollment[]           @relation("EnrollmentClaims")
   completionDecisions          ClassCompletionDecision[]     @relation("CompletionReviewer")
@@ -53,6 +54,17 @@ model User {
   teacherProfile               Teacher?
 
   @@index([email])
+}
+
+// Optional staging-only renewal. No grants, customer details or invoice numbers in clear text.
+model PrivateZohoConnection {
+  ownerId    String   @id
+  owner      User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  deviceHash String
+  sealed     String
+  expiresAt  DateTime
+
+  @@index([expiresAt])
 }
 
 // Isolated staging exercises. No relationship to real registrations, payments or mail.

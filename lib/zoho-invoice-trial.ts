@@ -11,11 +11,13 @@ const maxPages = 10;
 export class ZohoIssue extends Error {
   constructor(message: string, public expired = false) { super(message); }
 }
+export class ZohoAccessExpired extends ZohoIssue {}
 type PaidRow = Omit<PrivatePayment, 'caseKey' | 'records'>;
 type Business = {
   organization: string;
   ending: string;
   expiresAt: number;
+  remembered?: boolean;
 };
 export type ConfirmationView = Business & { stage: 'confirm'; confirmation: string };
 export type TrialView = Business & {
@@ -29,8 +31,11 @@ type Connection = {
   token: string;
   organizationId: string;
 };
-export type PendingTrial = Connection & { view: ConfirmationView };
+export type Renewal = { clientId: string; clientSecret: string; refreshToken: string; organizationId: string };
+export type SavedTrial = { renewal: Renewal; baseline: string[]; started: number };
+export type PendingTrial = Connection & { view: ConfirmationView; renewal?: Renewal };
 export type Trial = Connection & {
+  accessExpiresAt: number;
   baseline: Set<string>;
   view: TrialView;
 };
@@ -79,7 +84,7 @@ function grantError(reason: unknown, status: number): ZohoIssue {
   }
 }
 
-async function request(url: string, options: RequestInit) {
+async function request(url: string, options: RequestInit, renewing = false) {
   try {
     const response = await fetch(url, { ...options, cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10000) });
     if (response.status === 429) throw new ZohoIssue('Zoho has paused requests. Wait a few minutes before trying again.');
@@ -87,17 +92,24 @@ async function request(url: string, options: RequestInit) {
     if (url === tokenURL) {
       const grant = await response.json().catch(() => null);
       if (!response.ok || grant?.error || !field(grant?.access_token, 2048)) {
+        if (renewing) {
+          const revoked = ['invalid_client', 'invalid_client_secret', 'invalid_grant', 'invalid_code',
+            'invalid_token', 'invalid_refresh_token', 'access_denied'].includes(grant?.error);
+          throw new ZohoIssue(revoked ? 'Zoho declined the saved connection. Reconnect with a fresh code.' :
+            'Zoho could not renew access right now. Retry in a minute.', revoked);
+        }
         throw grantError(grant?.error, response.status);
       }
       // Zoho documents both .com spellings. Never use the returned value as
       // a request destination. All subsequent reads use the fixed Invoice API.
       if (grant.api_domain != null && (typeof grant.api_domain !== 'string' ||
           !/^https:\/\/(?:www\.zohoapis|api\.zoho)\.com\/?$/i.test(grant.api_domain))) {
-        throw new ZohoIssue('Zoho issued a token for an unexpected API domain. This trial supports the .com region only. No invoices were requested.');
+        throw new ZohoIssue('Zoho issued a token for an unexpected API domain. This trial supports the .com region only. No invoices were requested.', renewing);
       }
       return grant;
     }
-    if (response.status === 401 || response.status === 403) {
+    if (response.status === 401) throw new ZohoAccessExpired('Zoho access expired. Reconnect the business.', true);
+    if (response.status === 403) {
       throw new ZohoIssue('Zoho declined access. Check the .com account and read permissions, then reconnect.', true);
     }
     const body = JSON.parse(await response.text(), parseId);
@@ -186,11 +198,26 @@ export async function verifyOrganization(input: Record<string, unknown>): Promis
       grant_type: 'authorization_code', client_id: client, client_secret: secret, code,
     }).toString(),
   });
+  const checked = await checkGrant(grant, org, now);
+  let renewal: Renewal | undefined;
+  if (input.remember === true) {
+    const refreshToken = field(grant.refresh_token, 2048);
+    if (!refreshToken) throw new ZohoIssue('Zoho did not supply a refresh token. Try a new code or choose a one-hour test. No connection was saved.');
+    renewal = { clientId: client, clientSecret: secret, refreshToken, organizationId: org };
+  }
+  return { token: checked.token, organizationId: org, renewal, view: {
+    stage: 'confirm', confirmation: randomUUID(), organization: checked.organization, ending: org.slice(-4),
+    expiresAt: checked.expiresAt, remembered: !!renewal,
+  } };
+}
+
+// Recheck the provider, granted scopes and exact business on every renewal.
+async function checkGrant(grant: Record<string, unknown>, org: string, now: number, renewing = false) {
   const token = field(grant.access_token, 2048);
   if (grant.scope != null) {
     const scopes = new Set(field(grant.scope, 2048).split(/[,\s]+/).filter(Boolean));
     if (scopes.size !== 2 || !scopes.has('ZohoInvoice.settings.READ') || !scopes.has('ZohoInvoice.invoices.READ')) {
-      throw new ZohoIssue('Generate a code with only the two listed read permissions.');
+      throw new ZohoIssue('Generate a code with only the two listed read permissions.', renewing);
     }
   }
   const lifetime = Math.min(3600, Number(grant.expires_in ?? 3600));
@@ -198,7 +225,7 @@ export async function verifyOrganization(input: Record<string, unknown>): Promis
   const { organization } = await read('/organizations/' + org, token, org);
   const returnedId = digits(organization?.organization_id);
   const actual = field(organization?.name);
-  const stop = (reason: string) => new ZohoIssue(reason + ' No invoices were requested.');
+  const stop = (reason: string) => new ZohoIssue(reason + ' No invoices were requested.', renewing);
   if (!returnedId) throw stop('Zoho did not return a usable organisation ID. Pause retries and report this message.');
   if (returnedId !== org) throw stop('Zoho returned a different organisation ID. Check the business selected in Zoho Invoice and the API Console.');
   if (!actual) throw stop('Zoho did not return an organisation name. Pause retries and report this message.');
@@ -207,9 +234,31 @@ export async function verifyOrganization(input: Record<string, unknown>): Promis
   }
   if (academy(actual)) throw stop('The business name returned by Zoho identifies the academy. Choose a different business.');
   if (academy(field(organization.website, 2048))) throw stop('The organisation’s website in Zoho matches the academy. This test excludes that profile.');
-  return { token, organizationId: org, view: {
-    stage: 'confirm', confirmation: randomUUID(), organization: actual, ending: org.slice(-4), expiresAt: now + lifetime * 1000,
-  } };
+  return { token, organization: actual, expiresAt: now + lifetime * 1000 };
+}
+
+export async function renewTrial(saved: SavedTrial, loginExpiry: number, prior?: Trial): Promise<Trial> {
+  const { clientId, clientSecret, refreshToken, organizationId: org } = saved.renewal;
+  if (!org || digits(org) !== org || createHash('sha256').update(org).digest('hex') !== zohoTrialOrganizationDigest ||
+      (prior && (prior.organizationId !== org || prior.view.started !== saved.started))) {
+    throw new ZohoIssue('The saved business has changed. Reconnect the approved organisation.', true);
+  }
+  const now = Date.now();
+  const grant = await request(tokenURL, {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+    body: new URLSearchParams({ grant_type: 'refresh_token', client_id: clientId, client_secret: clientSecret,
+      refresh_token: refreshToken }).toString(),
+  }, true);
+  const checked = await checkGrant(grant, org, now, true);
+  const rotated = field(grant.refresh_token, 2048);
+  if (rotated) saved.renewal.refreshToken = rotated;
+  return {
+    token: checked.token, accessExpiresAt: checked.expiresAt, organizationId: org,
+    baseline: prior?.baseline ?? new Set(saved.baseline),
+    view: { stage: 'watching', organization: checked.organization, ending: org.slice(-4), remembered: true,
+      expiresAt: loginExpiry, started: saved.started, checked: prior?.view.checked ?? 0,
+      nextCheck: prior?.view.nextCheck ?? 0, rows: prior?.view.rows ?? [] },
+  };
 }
 
 // Bind confirmation to this exact lookup. A stale tab cannot confirm a different
@@ -221,7 +270,8 @@ export async function startTrial(pending: PendingTrial, confirmation: unknown): 
   }
   const { ids, pages } = await scan(token, org);
   const started = Date.now();
-  return { token, organizationId: org, baseline: ids, view: {
+  return { token, organizationId: org, accessExpiresAt: view.expiresAt, baseline: ids, view: {
+    remembered: view.remembered,
     stage: 'watching', organization: view.organization, ending: view.ending, expiresAt: view.expiresAt, started,
     checked: started, nextCheck: started + interval(pages), rows: [],
   } };
