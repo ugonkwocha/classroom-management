@@ -1,6 +1,7 @@
 // Only the server imports this module at runtime. No Zoho URLs come from user input.
 import { createHash, randomUUID } from 'node:crypto';
 import { zohoTrialOrganizationDigest } from './admissions-review-environment';
+import type { PrivatePayment } from './zoho-admissions';
 
 const api = 'https://www.zohoapis.com/invoice/v3';
 const tokenURL = 'https://accounts.zoho.com/oauth/v2/token';
@@ -10,14 +11,7 @@ const maxPages = 10;
 export class ZohoIssue extends Error {
   constructor(message: string, public expired = false) { super(message); }
 }
-export type PaidRow = {
-  id: string;
-  number: string;
-  payer: string;
-  currency: string;
-  total: number;
-  paymentDate: string | null;
-};
+type PaidRow = Omit<PrivatePayment, 'caseKey' | 'records'>;
 type Business = {
   organization: string;
   ending: string;
@@ -29,7 +23,7 @@ export type TrialView = Business & {
   started: number;
   checked: number;
   nextCheck: number;
-  rows: PaidRow[];
+  rows: PrivatePayment[];
 };
 type Connection = {
   token: string;
@@ -131,7 +125,7 @@ function amount(value: unknown) {
 
 // Always scan the complete paid set. Sorting by invoice creation date alone misses
 // a long-outstanding invoice that has just been paid. Never commit a partial scan.
-async function scan(token: string, org: string, baseline?: Set<string>) {
+async function scan(token: string, org: string, baseline?: Set<string>, requestedNumber?: string) {
   const ids = new Set<string>();
   const rows: PaidRow[] = [];
   for (let page = 1; page <= maxPages; page++) {
@@ -146,11 +140,13 @@ async function scan(token: string, org: string, baseline?: Set<string>) {
       }
       if (ids.has(id)) continue;
       ids.add(id);
-      if (!baseline || baseline.has(id)) continue;
+      if (!baseline) continue;
+      const number = field(invoice.invoice_number, 100);
+      if (baseline.has(id) && (!requestedNumber || number !== requestedNumber)) continue;
       const total = amount(invoice.total);
       const currency = field(invoice.currency_code, 3);
       if (amount(invoice.balance) !== 0 || !Number.isFinite(total) || total <= 0 || !/^[A-Z]{3}$/.test(currency)) continue;
-      rows.push({ id, number: field(invoice.invoice_number, 100) || 'No invoice number',
+      rows.push({ id, number,
         payer: field(invoice.customer_name) || 'No customer name', total, currency,
         paymentDate: /^\d{4}-\d{2}-\d{2}$/.test(invoice.last_payment_date) ? invoice.last_payment_date : null });
     }
@@ -234,8 +230,26 @@ export async function startTrial(pending: PendingTrial, confirmation: unknown): 
 // Limit the cost of following accounts with several pages of historical payments.
 function interval(pages: number) { return Math.max(60000, pages * 15000); }
 
-export async function syncTrial(trial: Trial) {
-  const { rows, pages } = await scan(trial.token, trial.organizationId, trial.baseline);
+// A prior invoice can be included only on an explicit, unique, full-number match.
+// The initial scan keeps IDs only. Never send a list of historical matches to the browser.
+export async function refreshTrial(trial: Trial, requestedNumber?: string) {
+  const { rows: results, pages } = await scan(trial.token, trial.organizationId, trial.baseline, requestedNumber);
+  const matches = requestedNumber ? results.filter(row => row.number === requestedNumber) : [];
+  if (matches.length === 1) trial.baseline.delete(matches[0].id);
+  const previous = new Map(trial.view.rows.map(row => [row.id, row]));
+  const rows = results.filter(row => !trial.baseline.has(row.id)).map(row => {
+    const old = previous.get(row.id);
+    if (old && old.number === row.number && old.total === row.total && old.currency === row.currency &&
+        old.payer === row.payer && old.paymentDate === row.paymentDate) return old;
+    return { ...row, caseKey: randomUUID(), records: [] };
+  });
   const checked = Date.now();
-  return { ...trial.view, rows, checked, nextCheck: checked + interval(pages) };
+  return {
+    view: { ...trial.view, rows, checked, nextCheck: checked + interval(pages) },
+    foundKey: matches.length === 1 ? rows.find(row => row.id === matches[0].id)?.caseKey : undefined,
+  };
+}
+
+export async function syncTrial(trial: Trial) {
+  return (await refreshTrial(trial)).view;
 }

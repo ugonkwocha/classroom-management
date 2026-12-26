@@ -3,7 +3,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { AUTH_COOKIE_NAME, getActiveSessionUser } from '@/lib/auth';
 import { reviewEnabled } from '@/lib/admissions-review-environment';
 import { rateLimit } from '@/lib/rate-limit';
-import { startTrial, syncTrial, verifyOrganization, ZohoIssue, type PendingTrial, type Trial } from '@/lib/zoho-invoice-trial';
+import { ReviewError } from '@/lib/admissions-review';
+import { editPractice } from '@/lib/zoho-admissions';
+import { refreshTrial, startTrial, syncTrial, verifyOrganization, ZohoIssue, type PendingTrial, type Trial } from '@/lib/zoho-invoice-trial';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -49,19 +51,30 @@ async function run(request: NextRequest) {
   }
   const connect = data?.action === 'connect';
   const confirm = data?.action === 'confirm';
-  if (!connect && !confirm && data?.action !== 'sync') return reply({ error: 'Invalid request.' }, 400);
+  const practice = data?.action === 'practice';
+  const lookup = data?.action === 'lookup';
+  if (!connect && !confirm && !practice && !lookup && data?.action !== 'sync') return reply({ error: 'Invalid request.' }, 400);
+  if (lookup && (typeof data.number !== 'string' || !data.number.trim() || data.number.length > 100)) {
+    return reply({ error: 'Enter the full invoice number.' }, 400);
+  }
   const limited = rateLimit(request, { keyPrefix: 'zoho-trial:' + data.action + ':' + actor.userId,
-    limit: connect ? 5 : 8, windowMs: 60000 });
+    limit: practice ? 60 : lookup ? 3 : connect ? 5 : 8, windowMs: 60000 });
   if (limited) return limited;
   if (slot?.busy || (connect && slot)) return reply({ error: 'Another tab is connected or checking. Reload this tab.' }, 409);
   if (!connect && !slot) return reply({ view: null, error: 'This test session ended. Connect again.' }, 410);
   if (slot?.trial && (slot.retryAt > Date.now() ||
-      (slot.trial.view.stage === 'watching' && !confirm && slot.trial.view.checked + 15000 > Date.now()))) {
+      (slot.trial.view.stage === 'watching' && data.action === 'sync' && slot.trial.view.checked + 15000 > Date.now()))) {
     return reply({ error: 'Wait before checking Zoho again.' }, 429);
   }
   slot ??= { busy: false, retryAt: 0 };
   slot.busy = true;
   sessions.set(key, slot);
+  const ended = () => sessions.get(key) !== slot || (slot.trial && slot.trial.view.expiresAt <= Date.now());
+  const expired = () => {
+    remove(key, slot);
+    return reply({ view: null, error: 'The test ended.' }, 410);
+  };
+  let foundKey: string | undefined;
   try {
     if (connect) {
       slot.trial = await verifyOrganization(data);
@@ -75,14 +88,24 @@ async function run(request: NextRequest) {
       slot.trial = await startTrial(slot.trial, data.confirmation);
     } else {
       if (!('baseline' in slot.trial)) return reply({ error: 'Confirm the business before checking invoices.' }, 409);
-      slot.trial.view = await syncTrial(slot.trial);
+      if (practice) {
+        if (slot.trial.view.nextCheck <= Date.now()) slot.trial.view = await syncTrial(slot.trial);
+        if (ended()) return expired();
+        editPractice(slot.trial.view.rows, data);
+      } else if (lookup) {
+        if (data.started !== slot.trial.view.started) return reply({ error: 'Reload the current private test.' }, 409);
+        const result = await refreshTrial(slot.trial, data.number.trim());
+        slot.trial.view = result.view;
+        foundKey = result.foundKey;
+      } else {
+        slot.trial.view = await syncTrial(slot.trial);
+      }
     }
-    if (sessions.get(key) !== slot || slot.trial.view.expiresAt <= Date.now()) {
-      remove(key, slot);
-      return reply({ view: null, error: 'The test ended.' }, 410);
-    }
-    return reply({ view: slot.trial.view });
+    if (ended()) return expired();
+    return reply({ view: slot.trial.view, foundKey });
   } catch (err) {
+    if (ended()) return expired();
+    if (err instanceof ReviewError) return reply({ error: err.message, view: slot.trial.view }, 409);
     const issue = err instanceof ZohoIssue ? err : new ZohoIssue('Unable to check Zoho. Try again.');
     if (!slot.trial || issue.expired) remove(key, slot);
     else slot.retryAt = Date.now() + 60000;

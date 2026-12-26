@@ -1,0 +1,121 @@
+'use client';
+
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { FiArrowLeft, FiArrowRight, FiCheckCircle, FiSearch } from 'react-icons/fi';
+import { actionStyle, inputStyle } from '@/components/OperationalWorkspace';
+import { practiceRecord, practiceStep, scenarios, type PracticeEdit, type PrivatePayment } from '@/lib/zoho-admissions';
+import type { Invoice } from '@/lib/admissions-review';
+import InvoiceCase, { paymentAmount } from './InvoiceCase';
+
+type Journey = Invoice['journey'];
+const choices: Record<Journey, string> = {
+  'New parent': 'Paid before registering',
+  'Already registered': 'Find a submitted form',
+  'Returning parent': 'Enrol two siblings',
+  'Private plan': 'Assign a tutor and time',
+};
+const link = 'inline-flex min-h-10 items-center gap-2 font-semibold text-blue-700 hover:underline';
+const muted = 'text-sm leading-relaxed text-slate-600';
+
+function Payment({ row }: { row: PrivatePayment }) {
+  return <div className="min-w-0 flex-1 space-y-1 break-words">
+    <p className="text-base font-bold">{row.number || 'No invoice number'} · {paymentAmount(row)}</p>
+    <p>{row.payer}{row.paymentDate && <span className="text-slate-600"> · {row.paymentDate}</span>}</p>
+    <p className="flex items-center gap-1.5 text-xs font-semibold text-emerald-800"><FiCheckCircle /> Paid in Zoho · Zero balance</p>
+  </div>;
+}
+
+export default function PrivateAdmissions({ rows, busy, lookup, save }: {
+  rows: PrivatePayment[];
+  busy: string;
+  lookup: (number: string) => Promise<{ foundKey?: string } | undefined>;
+  save: (edit: PracticeEdit) => void;
+}) {
+  const [selection, setSelection] = useState<{ key: string; journey?: Journey }>();
+  const [missing, setMissing] = useState(false);
+  const section = useRef<HTMLDivElement>(null);
+  const row = rows.find(item => item.caseKey === selection?.key);
+  const sample = scenarios.find(item => item.journey === selection?.journey);
+  useEffect(() => {
+    if (!selection) return;
+    section.current?.focus({ preventScroll: true });
+    section.current?.scrollIntoView({ block: 'start' });
+  }, [selection]);
+  function open(invoiceKey: string, choice?: Journey) {
+    setSelection({ key: invoiceKey, journey: choice });
+    setMissing(false);
+  }
+  async function find(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setMissing(false);
+    const number = new FormData(event.currentTarget).get('number');
+    if (typeof number !== 'string' || !number.trim()) return;
+    const result = await lookup(number.trim());
+    if (result?.foundKey) open(result.foundKey);
+    else if (result) setMissing(true);
+  }
+  function queue() {
+    return <>
+      {selection?.key && <p role="alert" className="rounded-xl bg-amber-50 p-3 text-amber-950">This payment changed or is no longer fully paid. Its previous practice is closed.</p>}
+      <div>
+        <h3 className="text-lg font-bold">Private paid invoices · {rows.length}</h3>
+        <p className={muted}>New payments appear here automatically while this tab is visible.</p>
+      </div>
+      {rows.map(item => {
+        const latest = item.records[0];
+        const scenario = scenarios.find(d => d.journey === latest?.journey);
+        return <article key={item.caseKey} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-4">
+          <Payment row={item} />
+          {scenario && <p className="text-xs font-semibold text-slate-600">{scenario.journey} · {practiceStep(scenario, latest)}</p>}
+          <button className={actionStyle + ' flex items-center gap-2'} onClick={() => open(item.caseKey, latest?.journey)}>
+            {latest ? 'Resume Admissions' : 'Open Admissions'} <FiArrowRight />
+          </button>
+        </article>;
+      })}
+      <form onSubmit={find} autoComplete="off" className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-4">
+        <label htmlFor="private-invoice-number" className="block font-bold">Use an earlier paid invoice</label>
+        <p className={muted}>Enter its exact invoice number to open just that payment from this business.</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <input id="private-invoice-number" name="number" type="text" required maxLength={100} autoComplete="off"
+            placeholder="Invoice number" onChange={() => setMissing(false)} className={inputStyle + ' sm:max-w-xs'} />
+          <button type="submit" className={actionStyle + ' flex items-center gap-2'}><FiSearch />
+            {busy === 'lookup' ? 'Checking…' : 'Find invoice'}</button>
+        </div>
+        {missing && <p role="alert" className="font-semibold text-amber-900">No unique fully paid invoice matched. Check the number and balance in Zoho.</p>}
+      </form>
+    </>;
+  }
+  function detail(payment: PrivatePayment) {
+    const current = sample && practiceRecord(payment, sample);
+    return <>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <button className={link} onClick={() => open('')}><FiArrowLeft /> All private invoices</button>
+        {sample && <button className={link} onClick={() => open(payment.caseKey)}>Change scenario</button>}
+      </div>
+      <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-4">
+        <Payment row={payment} />
+      </div>
+      <p className="rounded-xl bg-blue-50 px-4 py-3 text-sm leading-relaxed text-blue-950">Only the payment above is real. Families, placements, WhatsApp replies and emails are simulated. Progress lasts for this private session.</p>
+      {!sample ? <>
+        <h3 className="text-lg font-bold">Choose an Admissions scenario</h3>
+        <div className="grid gap-3 sm:grid-cols-2">{scenarios.map(d => {
+          const record = practiceRecord(payment, d);
+          return <button key={d.journey} onClick={() => open(payment.caseKey, d.journey)}
+            className="space-y-1 rounded-xl border border-slate-200 bg-white p-4 text-left transition hover:border-blue-500 hover:bg-blue-50">
+            <span className="flex items-center justify-between gap-2 font-bold text-blue-800">{d.journey} <FiArrowRight /></span>
+            <span className="block font-semibold">{choices[d.journey]}</span>
+            <span className={'block ' + muted}>{d.programme} · {d.payer}</span>
+            {record.revision > 0 && <span className="block text-xs font-semibold text-blue-700">Resume · {practiceStep(d, record)}</span>}
+          </button>;
+        })}</div>
+      </> : <InvoiceCase key={payment.caseKey + '/' + sample.journey + '/' + current.revision} admin
+        invoice={sample} payment={payment} record={current} save={command => save({ caseKey: payment.caseKey,
+          journey: sample.journey, revision: current.revision, command })} />}
+    </>;
+  }
+  return <div ref={section} tabIndex={-1} className="scroll-mt-24 outline-none">
+    <fieldset aria-label="Private Admissions" aria-busy={!!busy} disabled={!!busy} className="min-w-0 space-y-4 disabled:opacity-75">
+      {row ? detail(row) : queue()}
+    </fieldset>
+  </div>;
+}

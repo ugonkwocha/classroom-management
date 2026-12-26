@@ -5,6 +5,7 @@ import { FiLock, FiRefreshCw } from 'react-icons/fi';
 import { actionStyle, inputStyle } from '@/components/OperationalWorkspace';
 import { fetchWithAuth } from '@/lib/fetch-with-auth';
 import type { ConfirmationView, TrialView } from '@/lib/zoho-invoice-trial';
+import PrivateAdmissions from './PrivateAdmissions';
 
 const endpoint = '/api/portal/admissions/zoho';
 const scopes = 'ZohoInvoice.settings.READ,ZohoInvoice.invoices.READ';
@@ -23,7 +24,7 @@ export default function ZohoTest() {
   const pending = useRef(false);
   const panelRef = useRef<HTMLElement>(null);
 
-  const run = useCallback(async (action: 'status' | 'connect' | 'confirm' | 'sync' | 'disconnect', fields = {}) => {
+  const run = useCallback(async (action: 'status' | 'connect' | 'confirm' | 'sync' | 'disconnect' | 'lookup' | 'practice', fields = {}) => {
     if (pending.current) return;
     pending.current = true;
     setBusy(action);
@@ -34,10 +35,12 @@ export default function ZohoTest() {
       }) });
       const result = await response.json();
       if (!response.ok) {
-        if ([401, 403, 410].includes(response.status)) setView(null);
+        if ([401, 403, 404, 410].includes(response.status)) setView(null);
+        else if (response.status === 409 && result.view) setView(result.view);
         setError(result.error || 'Unable to check Zoho right now.');
       } else {
         setView(result.view);
+        return { foundKey: result.foundKey as string | undefined };
       }
     } catch {
       setError('Unable to reach staging. Reload the test to check the connection.');
@@ -53,7 +56,19 @@ export default function ZohoTest() {
     }
   }, []);
 
-  useEffect(() => { void run('status'); }, [run]);
+  useEffect(() => {
+    void run('status');
+    const recheck = () => { if (!document.hidden) void run('status'); };
+    document.addEventListener('visibilitychange', recheck);
+    window.addEventListener('pageshow', recheck);
+    return () => {
+      document.removeEventListener('visibilitychange', recheck);
+      window.removeEventListener('pageshow', recheck);
+    };
+  }, [run]);
+  useEffect(() => {
+    if (error) panelRef.current?.scrollIntoView({ block: 'start' });
+  }, [error]);
   useEffect(() => {
     if (!view) return;
     const tick = () => {
@@ -67,8 +82,7 @@ export default function ZohoTest() {
       }
     };
     const id = window.setInterval(tick, 1000);
-    document.addEventListener('visibilitychange', tick);
-    return () => { clearInterval(id); document.removeEventListener('visibilitychange', tick); };
+    return () => clearInterval(id);
   }, [view, error, run]);
 
   function connect(event: FormEvent<HTMLFormElement>) {
@@ -83,7 +97,7 @@ export default function ZohoTest() {
   return <section ref={panelRef} className="min-w-0 scroll-mt-20 space-y-4 text-sm text-slate-900" aria-label="Private Zoho test">
     <div className="rounded-2xl bg-[#082850] p-5 text-white">
       <h2 className="flex items-center gap-2 text-lg font-bold"><FiLock /> Private Zoho test</h2>
-      <p className="mt-1 leading-6 text-blue-100">Read-only · Only this signed-in session can see the results. Nothing enters the shared queue or changes in Zoho.</p>
+      <p className="mt-1 leading-6 text-blue-100">Only this signed-in session can see your invoices and Admissions practice. Nothing enters the shared queue or changes in Zoho.</p>
     </div>
     {error && <div role="alert" className="space-y-2 rounded-xl bg-amber-50 p-4 text-amber-950">
       <p className="font-semibold">{error}</p>
@@ -126,7 +140,7 @@ export default function ZohoTest() {
           <p className="break-words text-xl font-bold">{view.organization}</p>
           <p className={muted}>ID ending in {view.ending} · Matches the ID you entered</p>
         </div>
-        <p className={muted}>Check this name against your other business in Zoho. Starting the test reads the paid invoice list and excludes earlier payments. Wait for “Watching for payments” before testing a new payment.</p>
+        <p className={muted}>Check the business name before starting. The test reads the paid invoice list. Earlier payments stay hidden unless you enter an exact invoice number.</p>
         <div className="flex flex-wrap gap-3">
           <button type="button" className={actionStyle} disabled={!!busy} onClick={() => run('confirm', { confirmation: view.confirmation })}>
             {busy === 'confirm' ? 'Checking paid invoices…' : 'Confirm and start private test'}
@@ -146,15 +160,10 @@ export default function ZohoTest() {
           <button className={actionStyle + ' inline-flex items-center gap-2'} disabled={!!busy || now < view.checked + 15000}
             onClick={() => run('sync')}><FiRefreshCw /> Check now</button>
         </div>
-        <h3 className="text-base font-bold">New paid invoices · {view.rows.length}</h3>
-        {!view.rows.length && <p className={muted}>No new fully paid invoices found. A full payment recorded on an older unpaid invoice also qualifies.</p>}
-        {view.rows.map(row => <article key={row.id} className="flex flex-wrap justify-between gap-3 border-t pt-4">
-          <div className="min-w-0 break-words"><strong>{row.number}</strong><p>{row.payer}</p>
-            {row.paymentDate && <p className={muted}>Last payment · {row.paymentDate}</p>}</div>
-          <div><strong>{row.currency} {row.total.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}</strong>
-            <p className="font-semibold text-emerald-800">Paid in Zoho · Zero balance</p></div>
-        </article>)}
-        <p className={muted}>This test follows Zoho’s invoice status. It cannot verify bank records or send messages. Disconnect clears the staging session and leaves your Zoho settings unchanged.</p>
+        <PrivateAdmissions key={view.started} rows={view.rows} busy={busy}
+          lookup={number => run('lookup', { number, started: view.started })}
+          save={edit => { void run('practice', edit); }} />
+        <p className={muted}>Zoho supplies the payment status. No bank checks or messages are sent. Disconnecting or ending this session clears your practice.</p>
       </div>}
   </section>;
 }

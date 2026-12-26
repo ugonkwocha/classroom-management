@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { createHash } from 'node:crypto';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
-import { startTrial, syncTrial, verifyOrganization } from '@/lib/zoho-invoice-trial';
+import { refreshTrial, startTrial, syncTrial, verifyOrganization } from '@/lib/zoho-invoice-trial';
 import { GET, POST } from '@/app/api/portal/admissions/zoho/route';
 
 const user = vi.hoisted(() => vi.fn());
@@ -206,7 +206,7 @@ describe('Private Zoho staging test', () => {
       { ...invoice, invoice_id: '5', balance: 5 }, { ...invoice, invoice_id: '6', total: 0 }]));
     const view = await syncTrial(trial);
     expect(view.rows).toEqual([{ id: '3', payer: 'Demo payer', number: 'TEST-02', currency: 'CAD',
-      total: 455.25, paymentDate: '2026-12-01' }]);
+      total: 455.25, paymentDate: '2026-12-01', caseKey: expect.any(String), records: [] }]);
     returns(page([{ ...paid, status: 'void' }]));
     expect((await syncTrial(trial)).rows).toEqual([]);
   });
@@ -222,6 +222,108 @@ describe('Private Zoho staging test', () => {
     setup();
     returns(page([{ ...invoice, organization_id: '12' }]));
     await expect(connectAndConfirm(input)).rejects.toThrow('identity');
+  });
+
+  it('includes a single earlier invoice by exact number only, without exposing other paid records', async () => {
+    const other = { ...invoice, invoice_id: '2', invoice_number: 'TEST-010', customer_name: 'Unrelated' };
+    const unsettled = { ...invoice, invoice_id: '3', invoice_number: 'OPEN', balance: 5 };
+    const all = page([invoice, other, unsettled]);
+    setup(); returns(all);
+    const trial = await connectAndConfirm(input);
+    expect(trial.view.rows).toEqual([]);
+    for (const number of ['TEST-', 'TEST-0', '*', 'OPEN']) {
+      returns(all);
+      const result = await refreshTrial(trial, number);
+      expect(result.foundKey).toBeUndefined();
+      expect(result.view.rows).toEqual([]);
+    }
+    returns(page([invoice], true));
+    returns(page([{ ...other, invoice_number: invoice.invoice_number }]));
+    expect((await refreshTrial(trial, invoice.invoice_number)).view.rows).toEqual([]);
+    returns(page([other], true)); returns(page([invoice, invoice]));
+    const { view, foundKey } = await refreshTrial(trial, invoice.invoice_number);
+    expect(foundKey).toEqual(expect.any(String));
+    expect(view.rows).toHaveLength(1);
+    expect(view.rows[0]).toMatchObject({ caseKey: foundKey, number: invoice.invoice_number });
+    expect(JSON.stringify(view)).not.toMatch(/Unrelated|TEST-010|private@/);
+    trial.view = view;
+    returns(all);
+    expect((await syncTrial(trial)).rows).toEqual(view.rows);
+    expect(stub.mock.calls.every(([url]) => !url.includes('TEST-'))).toBe(true);
+  });
+
+  it('keeps the private workflow inside the originating connection and blocks invalid, stale or foreign edits', async () => {
+    vi.useFakeTimers();
+    const owner = 'practice';
+    const submit = (body: object, cookie = owner) => POST(request(cookie, body));
+    const read = async (cookie = owner) => (await (await GET(request(cookie))).json()).view;
+    setup(); returns(page([invoice]));
+    const pending = (await (await submit(input)).json()).view;
+    const lookup = { action: 'lookup', number: invoice.invoice_number, started: 1 };
+    expect((await submit(lookup)).status).toBe(409);
+    expect((await submit({ action: 'practice' })).status).toBe(409);
+    const confirm = { action: 'confirm', confirmation: pending.confirmation };
+    const initial = (await (await submit(confirm)).json()).view;
+    expect((await submit(lookup)).status).toBe(409);
+    returns(page([invoice]));
+    const match = await (await submit({ ...lookup, started: initial.started })).json();
+    const edit = { action: 'practice', caseKey: match.foundKey, journey: 'New parent', revision: 0,
+      command: { action: 'link' } };
+    expect(edit.caseKey).toEqual(expect.any(String));
+    expect((await submit(edit, 'other-login')).status).toBe(410);
+    expect(await read('other-login')).toBeNull();
+    user.mockResolvedValueOnce({ userId: 'two', role: 'SUPERADMIN' });
+    expect((await submit(edit)).status).toBe(410);
+    user.mockResolvedValueOnce({ userId: 'one', role: 'CUSTOMER_SUPPORT' });
+    expect((await submit(edit)).status).toBe(403);
+    for (const patch of [{ caseKey: invoice.invoice_id }, { journey: 'Unknown' }, { command: { action: 'register', course: 'Python 101' } }]) {
+      expect((await submit({ ...edit, ...patch })).status).toBe(409);
+    }
+    expect((await read()).rows[0].records).toEqual([]);
+    expect((await submit({ ...edit, total: 99, payer: 'forged', id: 'INV-5022' })).status).toBe(200);
+    expect((await submit(edit)).status).toBe(409);
+    expect((await submit({ ...edit, revision: 1, command: { action: 'register', course: 'Python 101' } })).status).toBe(200);
+    expect((await submit({ ...edit, revision: 2, command: { action: 'place', child: 'Ife James', group: 'Mon–Fri · 10 am' } })).status).toBe(200);
+    const placed = (await read()).rows[0];
+    expect(placed).toMatchObject({ total: invoice.total, currency: 'CAD', payer: invoice.customer_name,
+      records: [{ revision: 3, state: { seats: [{ group: 'Mon–Fri · 10 am' }] } }] });
+    expect(placed.records[0].history[0].event).toContain('email simulated');
+    expect(stub).toHaveBeenCalledTimes(4);
+    vi.advanceTimersByTime(61000); returns(page([invoice]));
+    expect((await submit({ action: 'sync' })).status).toBe(200);
+    expect((await read()).rows[0]).toEqual(placed);
+    vi.advanceTimersByTime(61000); returns(page([{ ...invoice, total: 12 }]));
+    expect((await submit({ ...edit, revision: 3, command: { action: 'reset' } })).status).toBe(409);
+    const changed = (await read()).rows[0];
+    expect(changed.records).toEqual([]);
+    expect(changed.caseKey).not.toBe(edit.caseKey);
+    vi.advanceTimersByTime(61000); returns(page([{ ...invoice, status: 'void' }]));
+    expect((await submit({ ...edit, caseKey: changed.caseKey })).status).toBe(409);
+    expect((await read()).rows).toEqual([]);
+    await submit({ action: 'disconnect' });
+    expect(await read()).toBeNull();
+    expect((await submit(edit)).status).toBe(410);
+  });
+
+  it('discards a delayed payment check if the owner disconnects before the practice edit completes', async () => {
+    vi.useFakeTimers();
+    const submit = (body: object) => POST(request('late', body));
+    setup(); returns(page([]));
+    const pending = (await (await submit(input)).json()).view;
+    await submit({ action: 'confirm', confirmation: pending.confirmation });
+    vi.advanceTimersByTime(61000);
+    returns(page([invoice]));
+    const { view } = await (await submit({ action: 'sync' })).json();
+    vi.advanceTimersByTime(61000);
+    stub.mockImplementationOnce(async () => {
+      await submit({ action: 'disconnect' });
+      return Response.json(page([invoice]));
+    });
+    const response = await submit({ action: 'practice', journey: 'New parent', caseKey: view.rows[0].caseKey,
+      revision: 1, command: { action: 'link' } });
+    expect(response.status).toBe(410);
+    expect((await response.json()).view).toBeNull();
+    expect((await (await GET(request('late'))).json()).view).toBeNull();
   });
 
   it('requires staging, an authenticated Super-admin and same-origin submission', async () => {
