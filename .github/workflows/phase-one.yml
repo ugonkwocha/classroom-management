@@ -50,6 +50,13 @@ jobs:
           persist-credentials: false
       - name: Build the Linux image
         run: docker build -t academy-check:"$GITHUB_SHA" .
+      - name: Download PostgreSQL for the restart test
+        run: |
+          for attempt in 1 2 3; do
+            if docker pull postgres:16-alpine; then exit 0; fi
+            if [ "$attempt" -lt 3 ]; then sleep "$((attempt * 5))"; fi
+          done
+          exit 1
       - name: Test two app starts with disposable PostgreSQL and private storage
         run: |
           set -eu
