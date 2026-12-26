@@ -97,7 +97,7 @@ module.exports = async function roleSmoke(browser, db, base, admin) {
     await checkWorkspaceLinks(superPage, width);
   }
   console.log('PASS  Admin and Super-admin can open both sidebar workspaces and return on desktop and mobile');
-  await require('./zoho-browser-smoke')({ admin, superPage, base, call, db });
+  await require('./zoho-browser-smoke')({ actorId: root.id, admin, superPage, base, call, db });
   const staffPage = await signIn(worker);
   await staffPage.waitForURL(base + '/account');
   assert.equal(await staffPage.getByRole('navigation', { name: 'Main navigation' }).count(), 0);
@@ -158,7 +158,13 @@ module.exports = async function roleSmoke(browser, db, base, admin) {
   const place = { ...item, action: 'place', classId: group.id };
   await call(support, admissions, 409, place);
   await db.programEnrollment.update({ where: { id: row.id }, data: { paymentStatus: 'CONFIRMED' } });
-  await call(support, admissions, 200, place);
+  const placed = await call(support, admissions, 200, place);
+  assert.equal(view.placementEmail, true);
+  assert.match(placed.emailStatus, /Email failed/);
+  const delivery = await db.emailLog.findFirstOrThrow({ where: { enrollmentId: row.id, eventType: 'CLASS_ASSIGNMENT' } });
+  assert.equal(delivery.status, 'FAILED');
+  assert.equal(delivery.triggeredById, worker.id);
+  await call(support, admissions, 409, place);
   await call(support, admissions, 200, { ...item, action: 'draft', suggestion: 'COMPLETED', note: 'Ready for review' });
   assert.equal((await db.programEnrollment.findUniqueOrThrow({ where: { id: row.id } })).status, 'ASSIGNED');
   assert.equal(await db.classCompletionDecision.count({ where: { enrollmentId: row.id } }), 0);

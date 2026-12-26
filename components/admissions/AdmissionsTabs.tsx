@@ -26,7 +26,7 @@ export default function AdmissionsTabs({ children }: { children: React.ReactNode
         <span className="rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-950">Trial</span>
       </Link>
       {canTest && <Link href="/admissions?view=zoho" className={tab(zoho)} aria-current={zoho ? 'page' : undefined}>
-        Zoho test <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-800">Private</span>
+        Zoho test <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-800">My invoices</span>
       </Link>}
     </nav>
     {zoho ? <ZohoTest /> : paid ? <PaidInvoices /> : children}

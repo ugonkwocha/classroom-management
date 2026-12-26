@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { AUTH_COOKIE_NAME, getActiveSessionUser } from '@/lib/auth';
 import { reviewEnabled } from '@/lib/admissions-review-environment';
 import { rateLimit } from '@/lib/rate-limit';
+import { PlacementError } from '@/lib/admissions-placement';
+import { MISSING_PREPARATION_TEMPLATE_ERROR } from '@/lib/course-email-template-requirements';
 import { ReviewError } from '@/lib/admissions-review';
 import { editPractice, type CmsResult } from '@/lib/zoho-admissions';
 import { cmsAdmissions } from '@/lib/zoho-cms-admissions';
@@ -182,18 +184,29 @@ async function run(request: NextRequest) {
       }
       if (ended()) return expired();
       if (practice || cms) {
-        // Directory results are limited to this response. Only confirmed edits
-        // replace a row, and only after the private write succeeds.
-        const rows = trial.view.rows.map(row => ({ ...row }));
+        // Never mutate the in-memory checkpoint if a shared write rolls back.
+        const rows = structuredClone(trial.view.rows);
         let changed = true;
         if (cms) {
-          const outcome = await cmsAdmissions(rows, data);
+          let committedSeal: string | undefined;
+          const outcome = await cmsAdmissions(rows, data, actor.userId, async tx => {
+            if (ended()) throw new ZohoIssue('The session ended.');
+            if (!stored) return;
+            stored.practice = savedPractice(rows);
+            committedSeal = await updateTrial(actor, browser, sealed, stored, tx);
+          });
+          if (committedSeal) {
+            slot.sealHash = digest(committedSeal);
+            issueBrowser = browser;
+          }
           directory = outcome.result;
           changed = outcome.changed;
-        } else editPractice(rows, data);
-        if (changed && stored) {
-          stored.practice = savedPractice(rows);
-          await persist();
+        } else {
+          editPractice(rows, data);
+          if (stored) {
+            stored.practice = savedPractice(rows);
+            await persist();
+          }
         }
         if (changed) trial.view.rows = rows;
       }
@@ -207,7 +220,10 @@ async function run(request: NextRequest) {
       remove(key, slot);
       return reply({ error: 'Your private test changed. Reload to see the latest saved step.', resumable: true }, 409);
     }
-    if (err instanceof ReviewError) return reply({ error: err.message, view: slot.trial.view }, 409);
+    if (cms && ['P2034', 'P2002'].includes(err?.code)) {
+      return reply({ error: 'Another change was saved. Refresh and check Enrollments before retrying.', view: slot.trial.view }, 409);
+    }
+    if (err instanceof ReviewError || err instanceof PlacementError || err?.message === MISSING_PREPARATION_TEMPLATE_ERROR) return reply({ error: err.message, view: slot.trial.view }, 409);
     const issue = err instanceof ZohoIssue ? err : new ZohoIssue(practice || cms ?
       'Could not confirm this step was saved. Reload the test before retrying.' : 'Unable to check Zoho. Try again.');
     if (!slot.trial || issue.expired || resume) remove(key, slot);

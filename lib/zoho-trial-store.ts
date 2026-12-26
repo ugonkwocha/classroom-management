@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto';
 import type { NextRequest, NextResponse } from 'next/server';
 import prisma from './prisma';
@@ -82,10 +83,11 @@ export class TrialConflict extends Error {}
 
 // A renewal, restart or practice edit may race another login. Write only over
 // the exact ciphertext we read, never over newer work or a disconnected trial.
-export async function updateTrial(owner: Owner, browser: string, previous: string, data: SavedTrial) {
+export async function updateTrial(owner: Owner, browser: string, previous: string, data: SavedTrial,
+  db: Pick<Prisma.TransactionClient, 'privateZohoConnection'> = prisma) {
   if (!previous) throw unavailable();
   const sealed = seal(owner, browser, data);
-  const result = await prisma.privateZohoConnection.updateMany({
+  const result = await db.privateZohoConnection.updateMany({
     where: { ...binding(owner, browser), sealed: previous, expiresAt: { gt: new Date() } },
     data: { sealed, expiresAt: expiry() },
   });

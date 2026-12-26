@@ -1,7 +1,8 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { FiCheckCircle, FiLock, FiSearch } from 'react-icons/fi';
+import { FiCheckCircle, FiMail, FiSearch } from 'react-icons/fi';
 import { actionStyle, inputStyle } from '@/components/OperationalWorkspace';
 import type { CmsCommand, CmsRequest, CmsResult, FamilyDetail, FamilyMatch, PrivatePayment } from '@/lib/zoho-admissions';
 
@@ -30,6 +31,7 @@ export default function CmsEnrolment({ row, cms, remembered, busy }: {
   const [family, setFamily] = useState<FamilyDetail>();
   const [error, setError] = useState('');
   const [clearing, setClearing] = useState(false);
+  const legacy = draft && !draft.seats[0]?.enrollmentId;
   const version = draft?.version ?? null;
   const key = row.caseKey;
   const act = useCallback(async (command: CmsCommand) => {
@@ -58,15 +60,16 @@ export default function CmsEnrolment({ row, cms, remembered, busy }: {
   const linked = family && (!draft || draft.familyId === family.id);
   return <section className="min-w-0 space-y-4" aria-label="CMS enrolment test">
     <div className="rounded-xl bg-blue-50 p-4 text-sm leading-relaxed text-blue-950">
-      <p className="flex items-center gap-2 font-bold"><FiLock /> Private enrolment test</p>
-      <p>Staging families and classes are read-only. Nothing books a seat, changes a waitlist or sends a message.</p>
-      {!remembered && <p className="font-semibold">This temporary connection clears your work when the session ends.</p>}
+      <p className="flex items-center gap-2 font-bold"><FiMail /> Staging enrolment</p>
+      <p>Enrol adds learners to the shared waitlist at the CMS price. Place and email reserves a seat and sends real class details to the addresses shown.</p>
+      {!remembered && <p className="font-semibold">When this connection ends, continue in Enrollments.</p>}
     </div>
     {error && <p role="alert" className={alert}>{error}</p>}
-    {draft && <div className="flex flex-wrap items-center justify-between gap-2">
+    {legacy && <p className={alert}>Your previous simulation is saved. Review the learners and click Enrol to start a staging enrolment. You’ll choose classes again before any email is sent.</p>}
+    {draft && !legacy && <div className="flex flex-wrap items-center justify-between gap-2">
       <span role="status" className="font-semibold text-blue-900">{busy === 'cms' ? 'Checking staging…' :
-        remembered ? 'Saved privately' : 'Saved for this session'} · {draft.seats.filter(s => s.classId).length} of {draft.seats.length} placed</span>
-      <button className={link} onClick={() => act({ kind: 'open', familyId })}>Refresh classes</button>
+        'Enrolled on staging'} · {draft.seats.filter(s => s.classId).length} of {draft.seats.length} placed</span>
+      <button className={link} onClick={() => act({ kind: 'open', familyId })}>Refresh status</button>
     </div>}
     {!linked && !draft && <>
       <div>
@@ -92,22 +95,29 @@ export default function CmsEnrolment({ row, cms, remembered, busy }: {
         {!draft && <button className={link} onClick={() => { setFamily(undefined); setError(''); }}>Change family</button>}
       </div>
       {family.warning ? <p className={alert}>{family.warning}</p> :
-        draft ? <Placement key={version} family={family} draft={draft} act={act} /> :
-          <Choice family={family} act={act} />}
+        draft && !legacy ? <Placement key={version} family={family} draft={draft} act={act} /> :
+          <Choice family={family} act={act} previous={draft} />}
     </>}
-    {draft && (clearing ? <div className={alert}>
-      <p>Remove this invoice’s test enrolment and all its private placements? The CMS family and Zoho invoice will stay unchanged.</p>
-      <div className="mt-3 flex flex-wrap gap-3"><button className={link} onClick={() => setClearing(false)}>Keep enrolment</button>
-        <button className="rounded-lg bg-red-700 px-3 py-2 font-bold text-white" onClick={() => act({ kind: 'clear' })}>Clear this test</button></div>
-    </div> : <button className="min-h-10 text-sm font-semibold text-red-700 hover:underline" onClick={() => setClearing(true)}>Clear private enrolment</button>)}
+    {draft && !legacy && <div className="flex flex-wrap gap-x-5 text-sm">
+      <Link className={link} href="/?tab=enrollments">View Enrollments →</Link>
+      <Link className={link} href="/?tab=emails">View Email Logs →</Link>
+    </div>}
+    {legacy && (clearing ? <div className={alert}>
+      <p>Clear the previous simulation? This leaves the CMS and Zoho unchanged.</p>
+      <div className="mt-3 flex flex-wrap gap-3"><button className={link} onClick={() => setClearing(false)}>Keep simulation</button>
+        <button className="rounded-lg bg-red-700 px-3 py-2 font-bold text-white" onClick={() => act({ kind: 'clear' })}>Clear simulation</button></div>
+    </div> : <button className="min-h-10 text-sm font-semibold text-red-700 hover:underline" onClick={() => setClearing(true)}>Clear previous simulation</button>)}
   </section>;
 }
 
 type Act = (command: CmsCommand) => void;
 
-function Choice({ family, act }: { family: FamilyDetail; act: Act }) {
-  const [batch, setBatch] = useState(family.options.length === 1 ? batchKey(family.options[0]) : '');
-  const [picks, setPicks] = useState<Record<string, string>>({});
+function Choice({ family, act, previous }: { family: FamilyDetail; act: Act; previous?: PrivatePayment['enrolment'] }) {
+  const saved = family.options.find(o => o.programId === previous?.programId && o.batch === previous.batch);
+  const [batch, setBatch] = useState(saved ? batchKey(saved) : family.options.length === 1 ? batchKey(family.options[0]) : '');
+  const [picks, setPicks] = useState<Record<string, string>>(() => saved ? Object.fromEntries(
+    previous.seats.filter(s => !saved.assigned.includes(s.studentId) && saved.groups.some(g => g.courseId === s.courseId))
+      .map(s => [s.studentId, s.courseId])) : {});
   const [confirmed, setConfirmed] = useState(false);
   const option = family.options.find(p => batchKey(p) === batch);
   const courses = new Map(option?.groups.map(g => [g.courseId, g.course]));
@@ -134,8 +144,8 @@ function Choice({ family, act }: { family: FamilyDetail; act: Act }) {
               setPicks(next); setConfirmed(false);
             }} />{student.name}
           </label>
-          {assigned ? <p className={muted}>Already assigned in the CMS or enrolled under another test invoice for this batch.</p> :
-            option.waitlisted.includes(student.id) && <p className={muted}>Already waitlisted. This test leaves that entry unchanged.</p>}
+          {assigned ? <p className={muted}>Already assigned in this batch.</p> :
+            option.waitlisted.includes(student.id) && <p className={muted}>Already waitlisted. Enrol confirms the existing pending entry at its current price.</p>}
           {selected && <select className={inputStyle} aria-label={'Course for ' + student.name} value={picks[student.id]}
             onChange={e => { setPicks({ ...picks, [student.id]: e.target.value }); setConfirmed(false); }}>
             <option value="">Choose a course</option>
@@ -146,8 +156,8 @@ function Choice({ family, act }: { family: FamilyDetail; act: Act }) {
       <label className="flex items-start gap-2 leading-relaxed"><input type="checkbox" className="mt-1 h-4 w-4 shrink-0" checked={confirmed}
         onChange={e => setConfirmed(e.target.checked)} />I checked the family, learners and courses for this test invoice.</label>
       <button className={actionStyle} disabled={!confirmed || !seats.length || seats.some(s => !s.courseId)}
-        onClick={() => act({ kind: 'enrol', confirmed, familyId: family.id, guardianId: family.guardianId,
-          programId: option.programId, batch: option.batch, seats })}>Enrol privately</button>
+        onClick={() => act({ kind: 'enrol', staging: true, confirmed, familyId: family.id, guardianId: family.guardianId,
+          programId: option.programId, batch: option.batch, seats })}>Enrol</button>
     </>}
   </div>;
 }
@@ -155,7 +165,7 @@ function Choice({ family, act }: { family: FamilyDetail; act: Act }) {
 function Placement({ family, draft, act }: { family: FamilyDetail; draft: PrivatePayment['enrolment']; act: Act }) {
   const [groups, setGroups] = useState<Record<string, string>>({});
   const option = family.options.find(p => p.programId === draft.programId && p.batch === draft.batch);
-  if (!option) return <p className={alert}>This batch is closed or has no active classes. Clear this test to choose an open batch.</p>;
+  if (!option) return <p className={alert}>This batch is closed or has no active classes. Check Enrollments for the current placement.</p>;
   return <div className="min-w-0 space-y-3">
     <div><h3 className={title}>3. Place learners</h3>
       <p className={muted}>{option.program} · Batch {option.batch}</p></div>
@@ -163,36 +173,35 @@ function Placement({ family, draft, act }: { family: FamilyDetail; draft: Privat
       const student = family.students.find(s => s.id === seat.studentId);
       if (!student) return <p key={seat.studentId} className={alert}>Learner unavailable. Check the family again.</p>;
       const choices = option.groups.filter(g => g.courseId === seat.courseId);
-      const current = choices.find(g => g.id === seat.classId);
-      const available = (id: string) => Math.max(0, choices.find(g => g.id === id).available -
-        draft.seats.filter(s => s !== seat && s.classId === id).length);
-      const conflict = option.assigned.includes(student.id);
+      const current = option.groups.find(g => g.id === seat.classId);
       const groupId = groups[student.id] || '';
-      const preview = current || choices.find(g => g.id === groupId);
+      const selected = choices.find(g => g.id === groupId);
+      const recipients = student.recipients ?? [];
+      const canEmail = recipients.some(address => address.startsWith('Guardian · '));
+      const sent = student.emailStatus === 'Class email sent.' || student.emailStatus === 'Class email delivered.';
       return <article key={seat.studentId} className={box}>
-        <div><h4 className="font-bold">{student.name}</h4><p className={muted}>{choices[0]?.course ?? 'Course unavailable'}</p></div>
-        {conflict ? <p className={alert}>A placement in this batch now conflicts with this test. Check the enrolment.</p> :
-          seat.classId ? current && available(current.id) > 0 ? <>
-            <p className="flex items-center gap-2 font-semibold text-emerald-800"><FiCheckCircle />Placed privately</p>
-            <p>{current.name} · {current.schedule}</p>
-            <details><summary className={link + ' cursor-pointer'}>Preview placement email</summary>
-              <p className={muted}>Preview only · No email sent</p>
-              <p className="mt-2">Dear {family.guardian}, {student.name} has a place in {current.course} with {current.name}. Class time is {current.schedule}.</p>
-            </details>
-          </> : <p className={alert}>This saved class is no longer available. Undo the placement to choose another.</p> :
-          <div className="flex flex-wrap gap-2">
-            <select aria-label={'Class for ' + student.name} className={inputStyle + ' sm:flex-1'} value={groupId}
-              onChange={e => setGroups({ ...groups, [student.id]: e.target.value })}>
-              <option value="">Choose a class</option>
-              {choices.map(g => <option value={g.id} key={g.id} disabled={!available(g.id)}>
-                {g.name} · {g.schedule} · {available(g.id) ? available(g.id) + ' left' : 'Full'}
-              </option>)}
-            </select>
-            <button className={actionStyle} disabled={!groupId || !preview || !available(groupId)}
-              onClick={() => act({ kind: 'place', studentId: student.id, classId: groupId })}>Place privately</button>
-          </div>}
-        {preview && !preview.template && <p className={muted}>This course would need an active email template for a shared placement.</p>}
-        {seat.classId && <button className={link} onClick={() => act({ kind: 'place', studentId: student.id, classId: null })}>Undo private placement</button>}
+        <div><h4 className="font-bold">{student.name}</h4><p className={muted}>{current?.course ?? choices[0]?.course ?? 'Course unavailable'}</p></div>
+        {seat.classId ? <>
+          <p className="flex items-center gap-2 font-semibold text-emerald-800"><FiCheckCircle />Placed</p>
+          <p>{current ? current.name + ' · ' + current.schedule : 'Check the current class in Enrollments.'}</p>
+          <p role="status" className={sent ? 'text-emerald-800' : alert}>{student.emailStatus}</p>
+        </> : option.assigned.includes(student.id) ?
+          <p className={alert}>Already assigned in this batch. Review the enrolment.</p> : <>
+          <select aria-label={'Class for ' + student.name} className={inputStyle} value={groupId}
+            onChange={e => setGroups({ ...groups, [student.id]: e.target.value })}>
+            <option value="">Choose a class</option>
+            {choices.map(g => <option value={g.id} key={g.id} disabled={!g.available}>
+              {g.name} · {g.schedule} · {g.available ? g.available + ' left' : 'Full'}
+            </option>)}
+          </select>
+          {selected && !selected.template && <p className={alert}>Activate the course’s class assignment template in Email Templates first.</p>}
+          {canEmail ? <div className="space-y-1 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
+            <p className="font-bold">Staging will send real email to</p>
+            {recipients.map(address => <p className="break-all" key={address}>{address}</p>)}
+          </div> : <p className={alert}>Add an eligible guardian email in Families, then refresh status.</p>}
+          <button className={actionStyle} disabled={!selected?.available || !selected.template || !canEmail}
+            onClick={() => act({ kind: 'place', studentId: student.id, classId: groupId, recipients })}>Place and email</button>
+        </>}
       </article>;
     })}
   </div>;

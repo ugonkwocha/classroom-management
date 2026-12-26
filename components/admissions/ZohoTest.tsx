@@ -115,10 +115,10 @@ export default function ZohoTest() {
     void run('connect', fields);
   }
 
-  return <section ref={panelRef} className="min-w-0 scroll-mt-20 space-y-4 text-sm text-slate-900" aria-label="Private Zoho test">
+  return <section ref={panelRef} className="min-w-0 scroll-mt-20 space-y-4 text-sm text-slate-900" aria-label="Zoho test · My invoices">
     <div className="rounded-2xl bg-[#082850] p-5 text-white">
-      <h2 className="flex items-center gap-2 text-lg font-bold"><FiLock /> Private Zoho test</h2>
-      <p className="mt-1 leading-6 text-blue-100">Use staging families and classes. Your invoices and test enrolments stay private. Shared rosters and Zoho stay unchanged.</p>
+      <h2 className="flex items-center gap-2 text-lg font-bold"><FiLock /> Zoho test · My invoices</h2>
+      <p className="mt-1 leading-6 text-blue-100">Only you can see your Zoho invoices. Enrolments appear in the staging CMS. Placing a learner sends real class emails.</p>
     </div>
     {error && <div role="alert" className="space-y-2 rounded-xl bg-amber-50 p-4 text-amber-950">
       <p className="font-semibold">{error}</p>
@@ -196,7 +196,7 @@ export default function ZohoTest() {
         <PrivateAdmissions key={view.started} rows={view.rows} busy={busy} remembered={!!view.remembered} cms={cms}
           lookup={number => run('lookup', { number, started: view.started })}
           save={edit => { void run('practice', edit); }} />
-        <p className={muted}>Zoho supplies the payment status. No bank checks or messages are sent. {view.remembered ?
+        <p className={muted}>Zoho supplies the payment status. Disconnecting leaves CMS enrolments and email logs in place. {view.remembered ?
           'Sign back in here and choose Resume Admissions to continue from your last confirmed step. Disconnect clears saved practice and the connection.' :
           'Disconnecting or ending this session clears your practice.'}</p>
       </div>}
@@ -209,7 +209,7 @@ function Disconnect({ remembered, busy, clear }: { remembered: boolean; busy: bo
   if (!warning) return <button className={style} disabled={busy}
     onClick={() => remembered ? setWarning(true) : clear()}>Disconnect</button>;
   return <div className="w-full space-y-2 rounded-xl bg-amber-50 p-3 text-amber-950">
-    <p role="alert">Disconnecting clears all test enrolments, placements and saved examples for this connection. To continue later, sign out of staging instead.</p>
+    <p role="alert">Disconnecting clears private invoice links and samples. Enrolments, class placements and email logs remain on staging. Sign out to resume later.</p>
     <div className="flex flex-wrap gap-2">
       <button className={style + ' bg-white'} disabled={busy} onClick={() => setWarning(false)}>Keep connection</button>
       <button className={style + ' bg-red-700 text-white'} disabled={busy} onClick={clear}>Disconnect and clear progress</button>

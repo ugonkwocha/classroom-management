@@ -76,9 +76,10 @@ export default function PrivateAdmissions({ rows, busy, remembered, lookup, save
         return <article key={item.caseKey} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-4">
           <Payment row={item} />
           {seats ? <div className="text-xs text-slate-600">
-            <p className="font-semibold">Private test · {seats.filter(s => s.classId).length} of {seats.length} placed</p>
+            <p className="font-semibold">{seats[0]?.enrollmentId ? 'Staging' : 'Previous simulation'} · {seats.filter(s => s.classId).length} of {seats.length} placed</p>
             {remembered && <p className="mt-1">Saved {savedAt(lastChange(item))}</p>}
-          </div> : scenario && <div className="text-xs text-slate-600">
+          </div> : null}
+          {scenario && <div className="text-xs text-slate-600">
             <button type="button" className={link} onClick={() => open(item.caseKey, latest.journey)}>Resume sample</button>
             <p className="font-semibold">{scenario.journey} · {practiceStep(scenario, latest)}</p>
             {remembered && lastChange(item) && <p className="mt-1">Saved {savedAt(lastChange(item))}</p>}

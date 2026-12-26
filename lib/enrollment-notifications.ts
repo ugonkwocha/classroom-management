@@ -16,6 +16,7 @@ type NotificationOptions = {
   resendOfLogId?: string | null;
   recipientEmail?: string | null;
   manualResend?: boolean;
+  expectedRecipients?: string[];
 };
 
 function normalizeEmail(value: string | null | undefined) {
@@ -31,6 +32,43 @@ function dedupeRecipients(recipients: NotificationRecipient[]) {
     seen.add(email);
     return true;
   });
+}
+
+type AssignmentStudent = {
+  firstName: string; lastName: string; email?: string | null; parentEmail?: string | null;
+  family: { isArchived: boolean; guardians: {
+    isActive: boolean; needsReview: boolean; email: string | null; firstName: string; lastName: string;
+  }[] } | null;
+};
+
+export function assignmentRecipients(student: AssignmentStudent) {
+  const guardianRecipients: NotificationRecipient[] = (student.family?.isArchived ? [] : student.family?.guardians || [])
+    .filter((guardian) => guardian.isActive && !guardian.needsReview && guardian.email?.trim())
+    .map((guardian) => ({
+      email: guardian.email as string,
+      name: formatGuardianName(guardian.firstName, guardian.lastName) || 'Parent/Guardian',
+      source: 'guardian' as const,
+    }));
+
+  const legacyParentRecipient: NotificationRecipient[] = !student.family && student.parentEmail?.trim()
+    ? [{ email: student.parentEmail, name: 'Parent/Guardian', source: 'legacy-parent' as const }]
+    : [];
+
+  const parentRecipients = dedupeRecipients([...guardianRecipients, ...legacyParentRecipient]);
+  const studentRecipients = dedupeRecipients(
+    student.email?.trim()
+      ? [{ email: student.email, name: `${student.firstName} ${student.lastName}`.trim(), source: 'student' as const }]
+      : []
+  );
+
+  return { parentRecipients, studentRecipients };
+}
+
+// Compare roles as well as addresses. A changed contact should trigger another
+// review, even if the change occurred between placement and dispatch.
+export function assignmentAddresses(recipients: ReturnType<typeof assignmentRecipients>) {
+  return [...recipients.parentRecipients.map(r => 'Guardian · ' + normalizeEmail(r.email)),
+    ...recipients.studentRecipients.map(r => 'Student · ' + normalizeEmail(r.email))].sort();
 }
 
 function getAssignmentSubject(studentName: string) {
@@ -167,24 +205,12 @@ export async function sendEnrollmentAssignmentNotification(
     };
   }
 
-  const guardianRecipients: NotificationRecipient[] = (student.family?.isArchived ? [] : student.family?.guardians || [])
-    .filter((guardian) => guardian.isActive && !guardian.needsReview && guardian.email?.trim())
-    .map((guardian) => ({
-      email: guardian.email as string,
-      name: formatGuardianName(guardian.firstName, guardian.lastName) || 'Parent/Guardian',
-      source: 'guardian' as const,
-    }));
-
-  const legacyParentRecipient: NotificationRecipient[] = !student.family && student.parentEmail?.trim()
-    ? [{ email: student.parentEmail, name: 'Parent/Guardian', source: 'legacy-parent' as const }]
-    : [];
-
-  let parentRecipients = dedupeRecipients([...guardianRecipients, ...legacyParentRecipient]);
-  let studentRecipients = dedupeRecipients(
-    student.email?.trim()
-      ? [{ email: student.email, name: `${student.firstName} ${student.lastName}`.trim(), source: 'student' as const }]
-      : []
-  );
+  const recipients = assignmentRecipients(student);
+  if (options.expectedRecipients && JSON.stringify(options.expectedRecipients) !== JSON.stringify(assignmentAddresses(recipients))) {
+    return { success: false, error: 'Assignment recipients changed', recipients: [],
+      emailsSent: { parents: 0, students: 0 }, emailsFailed: { parents: 0, students: 0 } };
+  }
+  let { parentRecipients, studentRecipients } = recipients;
 
   const recipientEmail = normalizeEmail(options.recipientEmail);
   if (recipientEmail) {
@@ -363,4 +389,22 @@ export async function sendEnrollmentAssignmentNotification(
       students: studentEmailResults,
     },
   };
+}
+
+// Call only after the transaction commits. A provider problem must never
+// roll back a placement or cause a second placement on retry.
+export async function notifyAdmissionsPlacement(placement: {
+  studentId: string; classId: string; enrollmentId: string; triggeredById: string; expectedRecipients?: string[];
+}) {
+  const { studentId, classId, ...options } = placement;
+  try {
+    const result = await sendEnrollmentAssignmentNotification(studentId, classId, options);
+    if (result.success) return 'Class email sent.';
+    if (result.error === 'Assignment recipients changed') return 'Contacts changed. Email withheld. Check the family before sending.';
+    if (!result.recipients.length) return 'Email not sent. Check the guardian email and course template.';
+    if (result.emailsSent.parents || result.emailsSent.students) return 'Some emails need attention. Ask Admin to check Email Logs and guardian details.';
+  } catch {
+    return 'Email status unknown. Check Email Logs before resending.';
+  }
+  return 'Email failed. Ask Admin to check Email Logs.';
 }

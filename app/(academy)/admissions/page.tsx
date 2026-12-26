@@ -13,7 +13,7 @@ type Enrollment = {
   id: string; programId: string; program: { name: string }; batchNumber: number; class?: { name: string };
   paymentStatus: string; status: string; claim: 'mine' | 'busy' | 'open';
 };
-type Case = { family: Match & { students: (Person & { id: string; certificates: { id: string; courseTitleSnapshot: string }[]; enrollments: Enrollment[] })[] }; options: Batch[] };
+type Case = { placementEmail: boolean; family: Match & { students: (Person & { id: string; certificates: { id: string; courseTitleSnapshot: string }[]; enrollments: Enrollment[] })[] }; options: Batch[] };
 const endpoint = '/api/portal/admissions';
 const blank = { phone: '', phoneCountryCode: 'NG' };
 
@@ -46,9 +46,9 @@ export default function Admissions() {
     if (!detail) return;
     const familyId = detail.family.id;
     return run(async () => {
-      await workspaceRequest(endpoint, { familyId, action, ...fields });
+      const result = await workspaceRequest(endpoint, { familyId, action, ...fields });
       await open(familyId);
-      setMessage(confirmation);
+      setMessage(result?.emailStatus ? 'Placed in group. ' + result.emailStatus : confirmation);
     });
   }
   function names(guardian = false) {
@@ -147,7 +147,8 @@ export default function Admissions() {
                     <select className={inputStyle + ' max-w-md'} name="group" aria-label="Group" required>
                       {groups.map(g => <option key={g.id} value={g.id}>{g.name} · {g.schedule}</option>)}
                     </select>
-                    <button disabled={busy} className={actionStyle}>Place in group</button>
+                    <button disabled={busy} className={actionStyle}>{detail.placementEmail ? 'Place and email' : 'Place in group'}</button>
+                    {detail.placementEmail && <p className="w-full text-sm text-amber-900">Staging sends real class emails to eligible guardians and the learner if they have an email address.</p>}
                   </form>}
               </>}
             </>}

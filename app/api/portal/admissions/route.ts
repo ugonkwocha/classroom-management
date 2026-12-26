@@ -5,7 +5,10 @@ import prisma from '@/lib/prisma';
 import { getActiveSessionUser } from '@/lib/auth';
 import { hasPermission, PERMISSIONS } from '@/lib/permissions';
 import { admissionsBatchOpen as available } from '@/lib/program-enrollment-availability';
-import { ensureClassHasActivePreparationTemplate, MISSING_PREPARATION_TEMPLATE_ERROR } from '@/lib/course-email-template-requirements';
+import { reviewEnabled } from '@/lib/admissions-review-environment';
+import { notifyAdmissionsPlacement } from '@/lib/enrollment-notifications';
+import { PlacementError, placeWaitlisted } from '@/lib/admissions-placement';
+import { MISSING_PREPARATION_TEMPLATE_ERROR } from '@/lib/course-email-template-requirements';
 import { primaryGuardianLegacyData } from '@/lib/family-server';
 
 const fail = (error: string, status = 400) => NextResponse.json({ error }, { status });
@@ -58,7 +61,7 @@ export async function GET(request: Request) {
   const students = family.students.map(s => ({ ...s, enrollments: s.enrollments.map(({ claimedById, claimExpiresAt, ...e }) =>
     ({ ...e, claim: !claimedById || (claimExpiresAt && claimExpiresAt <= new Date()) ? 'open' :
       claimedById === actor.userId ? 'mine' : 'busy' })) }));
-  return reply({ family: { ...family, students }, options });
+  return reply({ family: { ...family, students }, options, placementEmail: reviewEnabled() });
 }
 
 const fields: Record<string, string[]> = {
@@ -94,7 +97,7 @@ export async function POST(request: NextRequest) {
     return fail('Unable to resend. Ask Admin to check the issued certificate and verified guardian.', 409);
   }
   try {
-    return await prisma.$transaction(async tx => {
+    const result = await prisma.$transaction(async tx => {
       const family = await tx.family.findFirst({ where: { id: familyId, isArchived: false },
         select: { guardians: { where: { isPrimary: true, isActive: true }, take: 2 } } });
       if (!family || family.guardians.length !== 1) return fail('Ask Admin to review the family link.', 409);
@@ -144,27 +147,22 @@ export async function POST(request: NextRequest) {
           if (guardian.needsReview || row.paymentStatus === 'PENDING' || !available(row.program, row.batchNumber)) {
             return fail('Admin must review the guardian, payment or batch.', 409);
           }
-          const target = await tx.class.findFirst({ where: { id: classId, programId: row.programId, batch: row.batchNumber, isArchived: false } });
-          if (!target) return fail('Choose an available group.', 409);
-          const count = await tx.programEnrollment.count({ where: { classId, status: 'ASSIGNED' } });
-          const duplicate = await tx.programEnrollment.findFirst({ where: { studentId: row.studentId,
-            programId: row.programId, batchNumber: row.batchNumber, status: 'ASSIGNED' } });
-          if (duplicate || count >= target.capacity) return fail('Group full or learner already assigned.', 409);
-          await ensureClassHasActivePreparationTemplate(tx, classId);
-          await tx.class.update({ where: { id: classId }, data: { students: [...new Set([...target.students, row.studentId])] } });
+          return placeWaitlisted(tx, row, classId, actor.userId);
         }
         await tx.programEnrollment.update({ where: { id: enrollmentId }, data: {
           claimedById: action === 'claim' ? actor.userId : null,
           claimExpiresAt: action === 'claim' ? new Date(Date.now() + 20 * 60000) : null,
-          ...(action === 'place' && { status: 'ASSIGNED', classId }),
         } });
       }
       await tx.accessEvent.create({ data: { actorId: actor.userId, targetId: enrollmentId, action,
         reason: 'Admissions case', before: { status: row.status }, after: { action, ...(classId && { classId }) } } });
       return reply({ ok: true });
     }, { isolationLevel: 'Serializable' });
+    if (result instanceof NextResponse) return result;
+    const emailStatus = reviewEnabled() ? await notifyAdmissionsPlacement(result) : undefined;
+    return reply({ ok: true, emailStatus });
   } catch (err: any) {
-    if (err.message === MISSING_PREPARATION_TEMPLATE_ERROR) return fail(err.message, 409);
+    if (err instanceof PlacementError || err.message === MISSING_PREPARATION_TEMPLATE_ERROR) return fail(err.message, 409);
     if (err.code === 'P2034') return fail('Case changed. Reload and retry.', 409);
     return fail('Could not save the admissions task.', 500);
   }

@@ -12,14 +12,15 @@ export type PracticeRecord = RecordView & { journey: Invoice['journey'] };
 export type PrivateEnrolment = {
   version: string; savedAt: string; familyId: string; guardianId: string;
   programId: string; batch: number;
-  seats: { studentId: string; courseId: string; classId: string | null }[];
+  // No enrollmentId means an older simulation. It cannot place or email.
+  seats: { enrollmentId?: string; studentId: string; courseId: string; classId: string | null }[];
 };
 export type CmsCommand =
   | { kind: 'search'; query: string }
   | { kind: 'open'; familyId: string }
   | { kind: 'enrol'; familyId: string; guardianId: string; programId: string; batch: number;
-    confirmed: boolean; seats: { studentId: string; courseId: string }[] }
-  | { kind: 'place'; studentId: string; classId: string | null }
+    confirmed: boolean; staging: true; seats: { studentId: string; courseId: string }[] }
+  | { kind: 'place'; studentId: string; classId: string; recipients: string[] }
   | { kind: 'clear' };
 export type CmsRequest = { caseKey: string; version: string | null; command: CmsCommand };
 export type FamilyMatch = { id: string; name: string; guardian: string; ending: string };
@@ -28,7 +29,7 @@ export type GroupChoice = {
   available: number; template: boolean;
 };
 export type FamilyDetail = FamilyMatch & {
-  guardianId: string; warning: string; students: { id: string; name: string }[];
+  guardianId: string; warning: string; students: { id: string; name: string; recipients?: string[]; emailStatus?: string }[];
   options: { programId: string; program: string; batch: number; groups: GroupChoice[];
     assigned: string[]; waitlisted: string[] }[];
 };
