@@ -1,5 +1,6 @@
 // Only the server imports this module at runtime. No Zoho URLs come from user input.
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { zohoTrialOrganizationDigest } from './admissions-review-environment';
 
 const api = 'https://www.zohoapis.com/invoice/v3';
 const tokenURL = 'https://accounts.zoho.com/oauth/v2/token';
@@ -168,6 +169,10 @@ export async function verifyOrganization(input: Record<string, unknown>): Promis
   const secret = field(input.clientSecret, 512);
   const code = field(input.code, 1024);
   if (!org) throw new ZohoIssue('Enter the numeric Organisation ID from Manage Organizations in Zoho Invoice.');
+  // Reject other businesses before exchanging a code. Contact addresses can be shared.
+  if (createHash('sha256').update(org).digest('hex') !== zohoTrialOrganizationDigest) {
+    throw new ZohoIssue('This Organisation ID is not approved for the private test. Check the full ID in Manage Organizations. Nothing was sent to Zoho.');
+  }
   if (!client || !secret || !code || input.confirmed !== true || academy(field(input.organizationName))) {
     throw new ZohoIssue('Enter and confirm the details of a different business. The academy account is excluded.');
   }
@@ -205,7 +210,6 @@ export async function verifyOrganization(input: Record<string, unknown>): Promis
     throw stop('Zoho marked this organisation as inactive. Select an active business in Zoho Invoice.');
   }
   if (academy(actual)) throw stop('The business name returned by Zoho identifies the academy. Choose a different business.');
-  if (academy(field(organization.email, 512))) throw stop('The organisation’s contact email in Zoho matches the academy. This test excludes that profile.');
   if (academy(field(organization.website, 2048))) throw stop('The organisation’s website in Zoho matches the academy. This test excludes that profile.');
   return { token, organizationId: org, view: {
     stage: 'confirm', confirmation: randomUUID(), organization: actual, ending: org.slice(-4), expiresAt: now + lifetime * 1000,

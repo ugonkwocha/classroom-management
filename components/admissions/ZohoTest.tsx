@@ -87,7 +87,7 @@ export default function ZohoTest() {
     </div>
     {error && <div role="alert" className="space-y-2 rounded-xl bg-amber-50 p-4 text-amber-950">
       <p className="font-semibold">{error}</p>
-      {retry && !view && <p>For privacy, the form cleared the client secret and one-time code. If you retry, paste the secret again first, then generate a new code. Never share either value in chat.</p>}
+      {retry && !view && <p>For privacy, the form cleared the client secret and one-time code. Paste the secret again first. If the code was sent or has expired, generate a new one last. Never share either value in chat.</p>}
     </div>}
     {view === undefined ? <p role="status">{error ? 'Refresh this page to retry.' : 'Checking your private session…'}</p> :
       !view ? <form className={panel} onSubmit={connect} method="post" autoComplete="off">
@@ -95,7 +95,7 @@ export default function ZohoTest() {
         <p className={muted}>Use your other business’s .com login. You’ll see the name Zoho returns for the ID you enter. No invoices are requested until you confirm the business.</p>
         <fieldset disabled={!!busy} className="min-w-0 space-y-4">
           <legend className="mb-2 font-semibold">1. Identify the organisation</legend>
-          <p className={muted}>In Zoho Invoice, open the organisation menu and choose Manage Organizations. Copy the numeric ID for your other business.</p>
+          <p className={muted}>In Zoho Invoice, choose Manage Organizations and copy the full numeric ID for the approved business. A shared contact email is fine.</p>
           <div className="max-w-sm"><Field title="Organisation ID" name="organizationId" /></div>
           <h4 className="font-semibold">2. Set up a Self Client</h4>
           <p className={muted}>Open the <a className={external} href="https://api-console.zoho.com/" target="_blank" rel="noopener noreferrer">Zoho API Console</a> with that login. Choose Self Client and open Client Secret. Enter the two values here only. Never enter your Zoho password.</p>

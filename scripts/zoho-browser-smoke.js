@@ -7,6 +7,9 @@ module.exports = async function zohoSmoke({ admin, superPage: page, base, call }
   await call(admin, path, 403);
   await call(page, path, 200);
   await call(page, path, 422, { action: 'connect' });
+  const rejected = await call(page, path, 422, { action: 'connect', organizationId: '100001' });
+  assert.match(rejected.error, /not approved.*Nothing was sent to Zoho/);
+  assert.deepEqual(await call(page, path, 200), { view: null });
   await admin.goto(base + '/admissions?view=zoho');
   await admin.getByRole('heading', { name: 'Find a family' }).waitFor();
   assert.equal(await admin.getByRole('link', { name: /Zoho test/ }).count(), 0);
@@ -15,6 +18,7 @@ module.exports = async function zohoSmoke({ admin, superPage: page, base, call }
   await page.getByRole('link', { name: /Zoho test/ }).click();
   const start = page.getByRole('button', { name: 'Check organisation', exact: true });
   await start.waitFor();
+  await page.getByText(/A shared contact email is fine/).waitFor();
   assert.equal(await page.getByLabel('Organisation name', { exact: true }).count(), 0);
   const capture = async name => {
     assert.equal(await page.evaluate(() => document.body.scrollWidth <= innerWidth), true);

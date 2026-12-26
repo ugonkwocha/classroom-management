@@ -1,10 +1,16 @@
 import { NextRequest } from 'next/server';
+import { createHash } from 'node:crypto';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { startTrial, syncTrial, verifyOrganization } from '@/lib/zoho-invoice-trial';
 import { GET, POST } from '@/app/api/portal/admissions/zoho/route';
 
 const user = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/auth', () => ({ AUTH_COOKIE_NAME: 'academy_session', getActiveSessionUser: user }));
+// Exercise the real ID check with a fictional organisation instead of recording the owner's ID.
+vi.mock(import('@/lib/admissions-review-environment'), async importOriginal => ({
+  ...await importOriginal(),
+  zohoTrialOrganizationDigest: createHash('sha256').update('475077').digest('hex'),
+}));
 const stub = vi.fn();
 const input = { action: 'connect', organizationId: '475077',
   clientId: 'demo-client', clientSecret: 'private-secret', code: 'private-code', confirmed: true };
@@ -70,15 +76,43 @@ describe('Private Zoho staging test', () => {
     expect(stub).not.toHaveBeenCalled();
   });
 
+  it('rejects an unapproved full ID even with the same ending before sending any credentials', async () => {
+    for (const organizationId of ['5077', '485077', '475078']) {
+      const response = await POST(request('unapproved', { ...input, organizationId,
+        zohoTrialOrganizationDigest: createHash('sha256').update(organizationId).digest('hex') }));
+      expect(response.status).toBe(422);
+      expect((await response.json()).error).toContain('not approved');
+    }
+    expect(stub).not.toHaveBeenCalled();
+    expect(await (await GET(request('unapproved'))).json()).toEqual({ view: null });
+  });
+
+  it('allows a shared academy contact only for the approved ID and keeps the invoice read bound to it', async () => {
+    const shared = { ...org, email: 'other@9jacodekids.com' };
+    setup(shared);
+    const result = await POST(request('shared', input));
+    expect(result.status).toBe(200);
+    const { view } = await result.json();
+    expect(view).toMatchObject({ stage: 'confirm', organization: org.name, ending: '5077' });
+    expect(JSON.stringify(view)).not.toContain(shared.email);
+    expect(stub).toHaveBeenCalledTimes(2);
+    returns(page([]));
+    const confirmed = await POST(request('shared', { action: 'confirm', confirmation: view.confirmation,
+      organizationId: '485077' }));
+    expect((await confirmed.json()).view.stage).toBe('watching');
+    expect(stub.mock.calls[2][1].headers['X-com-zoho-invoice-organizationid']).toBe(input.organizationId);
+    await POST(request('shared', { action: 'disconnect' }));
+  });
+
   it.each([
     [{ organization_id: '1234' }, 'different organisation ID'],
+    [{ organization_id: '485077', email: 'other@9jacodekids.com' }, 'different organisation ID'],
     [{ organization_id: '' }, 'usable organisation ID'],
     [{ name: '' }, 'did not return an organisation name'],
     [{ name: '9jaCodeKids Academy' }, 'business name'],
     [{ name: 'Codebot Technologies Ltd' }, 'business name'],
     [{ is_org_active: false }, 'inactive'],
     [{ website: 'https://9jacodekids.com' }, 'website'],
-    [{ email: 'other@9jacodekids.com' }, 'contact email'],
   ] as const)('stops before requesting invoices for %o', async (change, reason) => {
     setup({ ...org, ...change });
     await expect(verifyOrganization(input)).rejects.toThrow(reason);
