@@ -66,8 +66,16 @@ export async function POST(
       );
     }
 
+    const current = await prisma.programEnrollment.findFirst({ where: {
+      ...(log.enrollmentId && { id: log.enrollmentId }), studentId: log.studentId, classId: log.classId, status: 'ASSIGNED',
+    } });
+    if (!current || (current.placementChangedAt && log.createdAt < current.placementChangedAt)) {
+      return NextResponse.json({ error: 'This assignment has changed. Review the current class in Admissions.' }, { status: 409 });
+    }
     const notification = await sendEnrollmentAssignmentNotification(log.studentId, log.classId, {
-      enrollmentId: log.enrollmentId,
+      enrollmentId: current.id,
+      placementChangedAt: current.placementChangedAt ?? undefined,
+      transfer: (log.payload as { transfer?: boolean })?.transfer === true,
       triggeredById: sessionUser.userId,
       resendOfLogId: log.id,
       recipientEmail: log.recipientEmail,

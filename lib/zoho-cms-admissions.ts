@@ -110,7 +110,8 @@ async function details(tx: Directory, familyId: string, row: PrivatePayment): Pr
         { status: { in: ['ASSIGNED', 'WAITLIST'] } },
         { status: 'COMPLETED', classId: { not: null }, id: { in: row.enrolment?.seats.map(s => s.enrollmentId).filter(Boolean) ?? [] } },
       ] },
-        select: { id: true, classId: true, status: true, programId: true, batchNumber: true } },
+        select: { id: true, classId: true, status: true, programId: true, batchNumber: true, originalBatchNumber: true, placementChangedAt: true,
+          class: { select: { name: true, schedule: true, course: { select: { name: true } } } } } },
     } } },
   });
   check(family, 'This family is unavailable. Check the family in the CMS.');
@@ -128,19 +129,24 @@ async function details(tx: Directory, familyId: string, row: PrivatePayment): Pr
   if (draft?.seats[0]?.enrollmentId && !warning) {
     const logs = await tx.emailLog.findMany({
       where: { eventType: 'CLASS_ASSIGNMENT', enrollmentId: { in: draft.seats.map(s => s.enrollmentId) } },
-      orderBy: { createdAt: 'desc' }, select: { enrollmentId: true, classId: true, recipientEmail: true, status: true },
+      orderBy: { createdAt: 'desc' }, select: { enrollmentId: true, classId: true, recipientEmail: true, status: true, createdAt: true },
     });
     for (const seat of draft.seats) {
       const child = family.students.find(c => c.id === seat.studentId);
       const enrollment = child.enrollments.find(e => e.id === seat.enrollmentId &&
-        e.programId === draft.programId && e.batchNumber === draft.batch);
+        e.programId === draft.programId && (e.originalBatchNumber ?? e.batchNumber) === draft.batch);
       check(enrollment, 'This enrolment changed. Check its status in Enrollments.');
       seat.classId = enrollment.classId;
       const item = students.find(s => s.id === child.id);
       if (!seat.classId) {
         item.recipients = assignmentAddresses(assignmentRecipients({ ...child, family: { isArchived: false, guardians: family.guardians } }));
       } else {
-        const entries = logs.filter(log => log.enrollmentId === enrollment.id && log.classId === seat.classId);
+        if (enrollment.class) item.placement = {
+          course: enrollment.class.course.name, name: enrollment.class.name, schedule: enrollment.class.schedule, batch: enrollment.batchNumber,
+          active: enrollment.status === 'ASSIGNED',
+        };
+        const entries = logs.filter(log => log.enrollmentId === enrollment.id && log.classId === seat.classId &&
+          (!enrollment.placementChangedAt || log.createdAt >= enrollment.placementChangedAt));
         item.emailStatus = assignmentEmail(entries).email;
       }
     }
@@ -185,7 +191,7 @@ async function enrol(tx: Directory, row: PrivatePayment, cmd: Extract<CmsRequest
       prior.paymentStatus === 'PENDING' && !prior._count.paymentRecords),
     'An enrolment or payment already exists for this learner. Check Enrollments.');
     if (prior) checkOfficer(prior, actorId);
-    const price = { priceType: rates[i].priceType, priceAmount: rates[i].amount };
+    const price = { requestedCourseId: group.courseId, priceType: rates[i].priceType, priceAmount: rates[i].amount };
     const enrollment = prior
       ? await tx.programEnrollment.update({ where: { id: prior.id }, data: { paymentStatus: 'CONFIRMED', ...price } })
       : await tx.programEnrollment.create({ data: { ...key, status: 'WAITLIST', paymentStatus: 'CONFIRMED', ...price } });

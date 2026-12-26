@@ -50,7 +50,7 @@ async function seed() {
     name: 'Demo class', courseId, programId, programLevel: 'Demo', batch: 1, slot: 'Morning',
     schedule: 'Saturday', capacity: 8, students: [],
   } });
-  const { id: enrollmentId } = await db.programEnrollment.create({ data: {
+  const { id: enrollmentId } = await db.programEnrollment.create({ select: { id: true }, data: {
     studentId, programId, status: 'COMPLETED', paymentStatus: 'CONFIRMED', priceAmount: 40000,
   } });
   const { id: paymentRecordId } = await db.enrollmentPaymentRecord.create({ select: { id: true }, data: {
@@ -82,12 +82,15 @@ async function manifest() {
   const data = {};
   for (const model of ['family', 'student', 'parentGuardian', 'programEnrollment', 'classCompletionDecision',
     'enrollmentPaymentRecord', 'paymentProof', 'studentCertificate']) {
-    // The old database predates admissionPaymentId. Compare every legacy
-    // column, treating the absent link as null, and catch any invented links.
+    // Compare every legacy column. New optional fields must remain empty.
     data[model] = model === 'enrollmentPaymentRecord'
       ? (await db.$queryRaw`SELECT * FROM "EnrollmentPaymentRecord" ORDER BY "id"`)
         .map(row => ({ ...row, admissionPaymentId: row.admissionPaymentId ?? null }))
-      : await db[model].findMany({ orderBy: { id: 'asc' } });
+      : model === 'programEnrollment'
+        ? (await db.$queryRaw`SELECT * FROM "ProgramEnrollment" ORDER BY "id"`)
+          .map(row => ({ ...row, requestedCourseId: row.requestedCourseId ?? null,
+            originalBatchNumber: row.originalBatchNumber ?? null, placementChangedAt: row.placementChangedAt ?? null }))
+        : await db[model].findMany({ orderBy: { id: 'asc' } });
     assert.ok(data[model].length);
   }
   data.accounts = await db.user.findMany({ orderBy: { id: 'asc' }, select: { id: true, role: true, isActive: true } });

@@ -65,7 +65,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const placement = assignedEnrollment.placementChangedAt && await prisma.accessEvent.findFirst({
+      where: { targetId: assignedEnrollment.id, action: 'place', createdAt: assignedEnrollment.placementChangedAt },
+      select: { after: true },
+    });
     const notification = await sendEnrollmentAssignmentNotification(studentId, classId, {
+      placementChangedAt: assignedEnrollment.placementChangedAt ?? undefined,
+      transfer: (placement?.after as { action?: string })?.action === 'transfer',
       enrollmentId: assignedEnrollment.id,
       triggeredById: sessionUser.userId,
       manualResend: true,

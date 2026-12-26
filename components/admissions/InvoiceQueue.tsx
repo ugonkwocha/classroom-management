@@ -3,7 +3,8 @@
 import type { InvoiceAccess } from '@/lib/admissions-connection';
 
 import Link from 'next/link';
-import { useMemo } from 'react';
+import { PlacementAction } from './GroupPlacement';
+import { useMemo, useState } from 'react';
 import { FiArrowRight, FiCheckCircle, FiMail } from 'react-icons/fi';
 import { actionStyle, inputStyle } from '@/components/OperationalWorkspace';
 import { practiceStep, scenarios, type PrivatePayment, type SuggestionSet } from '@/lib/zoho-admissions';
@@ -25,7 +26,8 @@ export function Payment({ row }: { row: PrivatePayment }) {
   </div>;
 }
 
-export function PlacementSummary({ row, support }: { row: PrivatePayment; support?: boolean }) {
+export function PlacementSummary({ row, support, refresh }: { refresh?: () => void; row: PrivatePayment; support?: boolean }) {
+  const [message, setMessage] = useState('');
   const p = row.placement;
   const placed = p.learners.filter(l => l.group).length;
   return <div className="space-y-3">
@@ -35,12 +37,16 @@ export function PlacementSummary({ row, support }: { row: PrivatePayment; suppor
       <p>Enrolled on staging · {placed} of {p.learners.length} placed</p>
       <p className="mt-2 break-words">{p.guardian} · {p.programme} · Batch {p.batch}</p>
     </div>
+    {message && <p role="status">{message}</p>}
     {p.learners.map((l, i) => <article key={i} className="space-y-1 break-words rounded-xl border border-slate-200 p-4">
       <h4 className="text-base font-bold">{l.name}</h4>
       <p>{[l.course, l.group, l.schedule].filter(Boolean).join(' · ')}</p>
       <p className={l.emailIssue ? 'font-semibold text-amber-900' : 'text-emerald-800'}>{l.email}</p>
+      {l.active && row.enrolment?.seats[i] && <PlacementAction id={row.enrolment.seats[i].enrollmentId}
+        familyId={row.enrolment.familyId} label="Transfer or check email"
+        onSave={value => { setMessage(value); refresh?.(); }} />}
     </article>)}
-    {support ? <p className={muted}>Ask Admin to review email issues or change a placement.</p> :
+    {support ? <p className={muted}>Confirm parent agreement before a move. Refer exceptions to Admin.</p> :
     <p className={muted}>Manage class changes in <Link className="font-semibold text-blue-700 underline" href="/admissions?view=enrollments">Enrollments</Link>. Check <Link className="font-semibold text-blue-700 underline" href="/?tab=emails">Email Logs</Link> for delivery updates.</p>}
   </div>;
 }

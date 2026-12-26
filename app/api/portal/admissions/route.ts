@@ -138,6 +138,9 @@ export async function POST(request: NextRequest) {
         include: { program: { include: { batchSchedules: true } }, class: true },
       });
       if (!row) return fail('Enrolment unavailable.', 404);
+      if (action === 'claim' && reviewEnabled() && await tx.placementReview.findUnique({ where: { enrollmentId } })) {
+        return fail('This case is with Admin for review.', 409);
+      }
       if (action === 'draft') {
         if (!hasPermission(actor.role, PERMISSIONS.PREPARE_COMPLETION) || !row.class || row.class.isArchived ||
           row.status !== 'ASSIGNED' || !['COMPLETED', 'NOT_COMPLETED'].includes(data.suggestion)) return fail('Active group required.', 409);

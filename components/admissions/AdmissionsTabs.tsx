@@ -15,6 +15,7 @@ const loading = () => <p role="status" className="p-4 text-sm text-slate-600">Op
 const ZohoTest = dynamic(() => import('./ZohoTest'), { ssr: false, loading });
 const ConnectedInvoices = dynamic(() => import('./ConnectedInvoices'), { ssr: false, loading });
 const PaidInvoices = dynamic(() => import('./PaidInvoices'), { loading });
+const PlacementTasks = dynamic(() => import('./GroupPlacement').then(m => m.PlacementTasks), { loading });
 const Register = dynamic(() => import('@/components/EnrollmentManagement').then(m => m.EnrollmentManagement), { loading });
 const Registration = dynamic(() => import('@/components/ConfirmedRegistrationsManagement')
   .then(m => m.ConfirmedRegistrationsManagement), { loading });
@@ -76,7 +77,15 @@ export default function AdmissionsTabs({ children, trials }: { children: React.R
         <ZohoTest refreshAccess={mutate} />)}
     {view === 'paid' && <PaidInvoices />}
     {view === 'families' && children}
-    {register && (admin ? <Register viewMode={view === 'waitlist' ? 'WAITLIST' : 'ALL'} /> : children)}
+    {register && admin && <Register unified={trials} viewMode={view === 'waitlist' ? 'WAITLIST' : 'ALL'} />}
+    {register && !admin && <>
+      {trials && <nav aria-label="Learner placement" className="flex gap-1 rounded-xl border bg-white p-1 text-sm">
+        <Link className={link(view === 'enrollments')} href="/admissions?view=enrollments">Find a family</Link>
+        <Link className={link(view === 'waitlist')} href="/admissions?view=waitlist">Waitlist</Link>
+      </nav>}
+      {trials && view === 'waitlist' && <PlacementTasks mode="waiting" />}
+      {children}
+    </>}
     {admin && (view === 'wordpress' || view === 'returning' || view === 'history') && <>
       {view !== 'history' && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-blue-50 px-4 py-3 text-sm leading-relaxed text-blue-950">
         <p className="min-w-0 flex-1 basis-64">{showInvoices && 'For a Zoho payment, start in Paid invoices. '}{view === 'wordpress' ? 'Search anytime. Import only after Admin confirms payment.' : 'Record a confirmed payment here only if it hasn’t already been entered.'}</p>

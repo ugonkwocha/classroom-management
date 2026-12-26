@@ -12,7 +12,7 @@ Use the other business’s authorised **.com** login. Leave the academy login, i
 - **Enrollments** shows the shared register to Admin and Super-admin. Search for a student and choose **Manage** to review their class, move them or resend the assignment email. Open **Waitlist** for claims and placement. **Program enrollment summary** shows totals by program and year. A completed invoice leaves the Completed view after 30 days. Enrolment records remain in the register.
 - **Find family or registration** opens the family search. **WordPress registrations** lets you preview a form before payment. For a separately confirmed payment, import the form or use **Returning family payment** for a family already on file. Check for an existing enrolment first. Never record the same payment twice.
 - **Import history** retains WordPress and returning family records, corrections, CRM retries and applicable confirmations. **Administration → Form Mappings** maintains program and batch mappings.
-- Customer Support opens one family at a time, with a waitlist filter for that family. In shared mode, officers can also work directly from a paid invoice.
+- Customer Support can open a family, use the paid waitlist or work from a shared invoice. The Support waitlist shows a first name, surname initial, programme, year and batch. Verify the family and course before placement.
 - Old Confirmed Registrations and Enrollments bookmarks redirect to the corresponding Admissions views for authorised staff.
 
 ## Use the staging connection
@@ -81,7 +81,7 @@ Zoho documents the [Self Client code exchange](https://www.zoho.com/developer/oa
 | **Completed** | All linked learners have places. **View details** shows the learners, classes and email status without sending another email. |
 | **All invoices** | Every paid invoice in the connected queue, including older placements. Search by invoice number, payer, linked guardian or learner. Filter by programme, batch and inclusive payment dates. |
 
-The **Completed** tab covers 30 days from the last learner’s placement. At 30 days the invoice remains searchable in **All invoices**. This changes visibility only. The browser-only test has a separate expiry. Looking up a payment, viewing details, sending another email or completing a course does not restart the window.
+The **Completed** tab covers 30 days from the last learner’s placement. At 30 days the invoice remains searchable in **All invoices**. This changes visibility only. The browser-only test has a separate expiry. Looking up a payment, viewing details, sending another email, transferring a learner or completing a course does not restart the window.
 
 On refresh, the CMS checks the linked enrolments against the current class roster. Returning a learner to the waitlist moves the invoice to **In progress**. Placing the last learner again starts a new window. A failed class email flags the invoice for follow-up in **Email Logs** without changing the placement. Sample exercises never count as placements.
 
@@ -120,9 +120,21 @@ The shared Paid invoices queue includes invoice numbers, payer names, amounts, d
 
 1. Select a class and check the schedule and recipients. **Place and email** reserves a seat, updates the roster and sends the course’s active class assignment template. Eligible active guardians receive the class details. A learner with an email address receives a student copy. Only CMS data is used in these emails.
 2. Open **Communications → Email Logs** to check delivery. Sent means the provider accepted the email. Check the inbox or delivery status to confirm arrival. A failed send leaves the seat assigned. Check the address and use the existing resend action for the failed recipient.
-3. To finish later, sign out without disconnecting. Choose **In progress → Resume Admissions**. **Refresh queue** reads the CMS again, including placements made through **Admissions → Enrollments**. Use Enrollments for subsequent placement changes.
+3. To finish later, sign out without disconnecting. Choose **In progress → Resume Admissions**. **Refresh queue** reads the CMS again, including placements made through **Admissions → Enrollments**. Use **Transfer or check email** from the invoice or Enrollments for subsequent placement changes.
 
-An archived family, an ambiguous or flagged primary guardian, a closed batch, a conflicting active claim or an existing paid enrolment requires review. The CMS checks course, capacity, current recipients and the active template before placing from Zoho. If the selected learner’s contacts change, refresh and check the list again. Other staff can finish an eligible paid placement through **Admissions → Families** by claiming the waitlist entry and selecting **Place and email**. They do not need the Zoho connection.
+An archived family, an ambiguous or flagged primary guardian, a closed batch, a conflicting active claim or an existing paid enrolment requires review. The CMS checks course, capacity, current recipients and the active template before placing from Zoho. If the selected learner’s contacts change, refresh and check the list again. Officers can also use **Admissions → Enrollments → Waitlist → Review placement** without opening Zoho. An active claim reserves the case for that officer until release or expiry.
+
+## Transfer a group learner or refer an exception
+
+1. Open **Paid invoices → Completed → View details** or find an active learner in **Enrollments**. Choose **Transfer or check email**. A preview leaves the current assignment unchanged.
+2. Customer Support can move a learner to another class of the same course, programme and batch. Select the class, review the time and seats, record the reason and confirm parent agreement. **Transfer and email** changes the roster and sends updated details that replace the earlier assignment. Staging sends real emails.
+3. For a course or batch change, record the request and choose **Refer to Admin**. The current seat stays assigned. The destination seat is checked again when Admin acts. A referral appears in **Enrollments → Admin review**. Admin or Super-admin can also initiate a transfer directly.
+4. Admin reviews the requested class, records a decision, verifies parent agreement and confirms the fee for any course or batch change. The active CMS rate for the original price category must equal the fee recorded for that learner. If the rate is missing, inactive or different, leave the seat in place and review payment separately. A transfer cannot move a learner across programmes or edit a payment.
+5. **Close review without changes** records the decision and keeps the existing placement. Reopen a changed case before acting.
+
+## Follow up on email
+
+Admin and Super-admin can open **Enrollments → Email issues** for failed or bounced messages on active placements. Open the learner and choose **Retry failed email** beside a current, eligible address. A bounce needs an address check. **Resend assignment email** in the register sends the current assignment to all eligible addresses again. A previous class email cannot be resent from Email Logs after a transfer. Check Email Logs if no delivery is recorded. A delivery problem never requires a second placement.
 
 ## Optional sample exercises
 

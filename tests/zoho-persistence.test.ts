@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { POST as placementPost, GET as placementGet, type PlacementPreview } from '@/app/api/portal/admissions/placements/route';
 import { NextRequest } from 'next/server';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AUTH_COOKIE_NAME, generateToken } from '@/lib/auth';
@@ -298,6 +299,140 @@ describe.skipIf(process.env.ZOHO_INTEGRATION_TESTS !== '1')('Remembered private 
     await expect(pollInvoices()).rejects.toThrow();
     expect(stub).toHaveBeenCalledTimes(requests + 2);
     expect((await connection()).failure).toBe('reconnect');
+  });
+
+  const placementList = (queue: string, token = login) => {
+    const req = request(undefined, token);
+    req.nextUrl.searchParams.set('queue', queue);
+    return placementGet(req);
+  };
+  async function placementCase() {
+    const { enrol, group, familyId, seats } = await directory();
+    const [old] = await paidRows();
+    expect((await cms(old.caseKey, enrol)).status).toBe(200);
+    const [first, second] = await Promise.all(seats.map(({ studentId }) =>
+      prisma.programEnrollment.findFirstOrThrow({ where: { programId: group.programId, studentId } })));
+    const support = (await colleague('CUSTOMER_SUPPORT')).token;
+    const act = (payload: object, token = support, id = first.id) =>
+      placementPost(request({ familyId, enrollmentId: id, ...payload }, token));
+    const preview = async (token = support, id = first.id): Promise<PlacementPreview> =>
+      (await (await act({ action: 'inspect' }, token, id)).json()).preview;
+    const select = (p: PlacementPreview, id: string) => ({
+      action: p.current ? 'transfer' : 'place', classId: id, recipients: p.recipients, version: p.version,
+      targetVersion: p.choices.find(c => c.id === id)?.targetVersion,
+    });
+    const another = (batch: number, courseId = group.courseId) => prisma.class.create({ data: {
+      name: 'Other ' + counter, programId: group.programId, courseId, batch, slot: 'Noon',
+      capacity: 1, students: [], schedule: 'Thursday', programLevel: 'Basic',
+    } });
+    return { group, first, second, support, preview, act, select, another };
+  }
+
+  it('protects the last group seat against simultaneous placements and prevents duplicate mail', async () => {
+    const { first, second, support, act, group, select, preview } = await placementCase();
+    expect(first.requestedCourseId).toBe(group.courseId);
+    expect((await placementList('waiting', (await colleague('SUPERVISOR')).token)).status).toBe(403);
+    const waiting = await (await placementList('waiting', support)).json();
+    expect(waiting.rows).toContainEqual(expect.objectContaining({ id: first.id }));
+    expect(JSON.stringify(waiting)).not.toMatch(/@|phone|priceAmount|invoice/i);
+    expect((await act({ action: 'inspect', familyId: 'someone-else' })).status).toBe(409);
+    const a = select(await preview(), group.id);
+    const b = select(await preview(support, second.id), group.id);
+    expect((await act({ ...a, recipients: [] })).status).toBe(409);
+    expect((await act({ ...a, targetVersion: 'expired' })).status).toBe(409);
+    const results = await Promise.all([act(a), act(b, support, second.id)]);
+    expect(results.map(r => r.status).sort()).toEqual([200,409]);
+    expect(await prisma.programEnrollment.count({ where: { classId: group.id } })).toBe(1);
+    expect((await prisma.class.findUniqueOrThrow({ where: { id: group.id } })).students).toHaveLength(2);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the original completed date when an active learner moves between classes', async () => {
+    const { group, second, support, act, select, preview, another } = await placementCase();
+    await prisma.class.update({ where: { id: group.id }, data: { capacity: 3 } });
+    const next = await another(1);
+    const start = await preview();
+    expect(start.requestedCourse).toContain('Code course');
+    expect((await act(select(start, group.id))).status).toBe(200);
+    expect((await act(select(await preview(support, second.id), group.id), support, second.id)).status).toBe(200);
+    const original = (await status()).view.rows[0].placement.completedAt;
+    expect(original).toBeTruthy();
+    advance(5000);
+    expect((await act({ ...select(await preview(), next.id), reason: 'New time', parentAgreed: true })).status).toBe(200);
+    const moved = (await status()).view.rows[0].placement;
+    expect(moved.completedAt).toBe(original);
+    expect(moved.learners[0].group).toBe(next.name);
+  });
+
+  it('moves with parent agreement and a reason, replaces the assignment, and retries only failed mail once', async () => {
+    const { first, group, act, select, preview, another } = await placementCase();
+    const next = await another(1);
+    expect((await act(select(await preview(), group.id))).status).toBe(200);
+    await prisma.student.update({ where: { id: first.studentId }, data: { email: 'learner@example.invalid' } });
+    const before = await prisma.enrollmentPaymentRecord.findMany({ where: { enrollmentId: first.id } });
+    const move = { ...select(await preview(), next.id), parentAgreed: true, reason: 'Parent prefers Thursday' };
+    expect((await act({ ...move, reason: '  ' })).status).toBe(409);
+    expect((await act({ ...move, parentAgreed: false })).status).toBe(409);
+    const raw = await updateEnrollment(new NextRequest(origin + '/api/enrollments/' + first.id, {
+      method: 'PUT', headers: request().headers, body: JSON.stringify({ classId: next.id, status: 'ASSIGNED' }),
+    }), { params: Promise.resolve({ id: first.id }) });
+    expect(raw.status).toBe(400);
+    advance(2000);
+    send.mockResolvedValueOnce([{ success: false, error: 'Offline' }]);
+    expect((await act(move)).status).toBe(200);
+    expect((await act(move)).status).toBe(409);
+    const classes = await prisma.class.findMany({ where: { programId: group.programId } });
+    expect(classes.find(c => c.id === group.id)?.students).toEqual(['hidden-roster-id']);
+    expect(classes.find(c => c.id === next.id)?.students).toEqual([first.studentId]);
+    expect(await prisma.enrollmentPaymentRecord.findMany({ where: { enrollmentId: first.id } })).toEqual(before);
+    expect(send.mock.calls[1][0].template?.subject).toContain('Updated class details');
+    expect(send.mock.calls[1][0].template?.body).toContain('replace the previous class assignment');
+    expect(send).toHaveBeenCalledTimes(3);
+    const failed = await preview();
+    expect(failed.mail).toHaveLength(2);
+    expect((await (await placementList('email')).json()).rows).toContainEqual(expect.objectContaining({ id: first.id }));
+    const retry = { action: 'retry', logId: failed.mail.find(m => m.retry)?.id, version: failed.version };
+    advance(1000);
+    expect((await act(retry)).status).toBe(200);
+    expect((await act(retry)).status).toBe(409);
+    expect(send).toHaveBeenCalledTimes(4);
+    expect(send.mock.calls[3][0].recipients.map(r => r.email)).toEqual(['guardian@example.invalid']);
+    expect(send.mock.calls[3][0].template?.subject).toContain('Updated class details');
+    expect((await (await placementList('email')).json()).rows).not.toContainEqual(expect.objectContaining({ id: first.id }));
+  });
+
+  it('routes course and batch exceptions to Admin and preserves the original sibling purchase', async () => {
+    const { group, act, select, preview, support, first, another } = await placementCase();
+    const admin = (await colleague('ADMIN')).token;
+    const course = await prisma.course.create({ data: { name: 'Other course ' + counter,
+      programLevels: ['Basic'], emailTemplate: { create: { subject: 'New', body: 'Course' } } } });
+    const other = await another(2, course.id);
+    expect((await act(select(await preview(), group.id))).status).toBe(200);
+    const original = await prisma.enrollmentPaymentRecord.findMany({ where: { enrollmentId: first.id } });
+    const move = { ...select(await preview(), other.id), parentAgreed: true, reason: 'New batch and course', confirmRate: 60000 };
+    expect((await act(move)).status).toBe(409);
+    expect((await act({ ...move, action: 'refer' })).status).toBe(200);
+    expect((await placementList('review', support)).status).toBe(403);
+    expect((await (await placementList('review', admin)).json()).rows).toContainEqual(expect.objectContaining({ id: first.id }));
+    expect((await act({ ...move, action: 'resolve' })).status).toBe(403);
+    const p = await preview(admin);
+    expect(p.review?.classId).toBe(other.id);
+    const approve = { ...move, ...select(p, other.id) };
+    expect((await act({ ...approve, confirmRate: 0 }, admin)).status).toBe(409);
+    await prisma.pricingConfig.update({ where: { priceType: 'FULL_PRICE' }, data: { amount: 61000 } });
+    expect((await act(approve, admin)).status).toBe(409);
+    expect((await preview(admin)).choices.find(c => c.id === other.id)?.block).toContain('Separate fee review');
+    expect(send).toHaveBeenCalledTimes(1);
+    await prisma.pricingConfig.update({ where: { priceType: 'FULL_PRICE' }, data: { amount: 60000 } });
+    advance(1000);
+    expect((await act(approve, admin)).status).toBe(200);
+    const record = await prisma.programEnrollment.findUniqueOrThrow({ where: { id: first.id }, include: { placementReview: true } });
+    expect(record).toMatchObject({ originalBatchNumber: 1, batchNumber: 2, requestedCourseId: course.id, classId: other.id, placementReview: null });
+    expect(await prisma.enrollmentPaymentRecord.findMany({ where: { enrollmentId: first.id } })).toEqual(original);
+    const paid = (await status()).view.rows[0];
+    expect(paid.placement.learners[0].group).toContain('Batch 2');
+    expect(invoiceTab(paid, Date.now())).toBe('progress');
+    expect(send).toHaveBeenCalledTimes(2);
   });
 
   it('uses the private directory only for a paid case and returns the minimum matching details', async () => {

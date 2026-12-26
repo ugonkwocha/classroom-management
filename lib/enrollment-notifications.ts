@@ -1,7 +1,7 @@
 import prisma from '@/lib/prisma';
 import { sendClassAssignmentEmail } from '@/lib/email';
 import { formatGuardianName } from '@/lib/family-utils';
-import { renderTemplateText } from '@/lib/email-template-rendering';
+import { renderTemplateText, templateContainsHtml } from '@/lib/email-template-rendering';
 import { MISSING_PREPARATION_TEMPLATE_ERROR } from '@/lib/course-email-template-requirements';
 
 type NotificationRecipient = {
@@ -11,6 +11,8 @@ type NotificationRecipient = {
 };
 
 type NotificationOptions = {
+  transfer?: boolean;
+  placementChangedAt?: Date;
   enrollmentId?: string | null;
   triggeredById?: string | null;
   resendOfLogId?: string | null;
@@ -61,7 +63,8 @@ export function assignmentRecipients(student: AssignmentStudent) {
       : []
   );
 
-  return { parentRecipients, studentRecipients };
+  return { parentRecipients, studentRecipients: studentRecipients.filter(s =>
+    !parentRecipients.some(p => normalizeEmail(p.email) === normalizeEmail(s.email))) };
 }
 
 // Compare roles as well as addresses. A changed contact should trigger another
@@ -98,6 +101,7 @@ async function createEmailLogs({
         data: {
           eventType: 'CLASS_ASSIGNMENT',
           status: 'QUEUED',
+          ...(options?.placementChangedAt && { createdAt: new Date() }),
           recipientEmail: recipient.email,
           recipientName: recipient.name,
           recipientRole,
@@ -205,6 +209,13 @@ export async function sendEnrollmentAssignmentNotification(
     };
   }
 
+  // Avoid sending an obsolete class link if another officer moved the learner.
+  if (options.placementChangedAt && !await prisma.programEnrollment.count({ where: {
+    id: options.enrollmentId, studentId, classId, status: 'ASSIGNED', placementChangedAt: options.placementChangedAt,
+  } })) {
+    return { success: false, error: 'Placement changed', recipients: [],
+      emailsSent: { parents: 0, students: 0 }, emailsFailed: { parents: 0, students: 0 } };
+  }
   const recipients = assignmentRecipients(student);
   if (options.expectedRecipients && JSON.stringify(options.expectedRecipients) !== JSON.stringify(assignmentAddresses(recipients))) {
     return { success: false, error: 'Assignment recipients changed', recipients: [],
@@ -272,8 +283,16 @@ export async function sendEnrollmentAssignmentNotification(
     recipientName: studentName || 'Student',
     recipientRole: 'student' as const,
   };
-  const parentSubject = renderTemplateText(preparationTemplate.subject, parentSubjectContext) || getAssignmentSubject(studentName);
-  const studentSubject = renderTemplateText(preparationTemplate.subject, studentSubjectContext) || getAssignmentSubject(studentName);
+  const notice = 'These details replace the previous class assignment for {{studentName}}. Please use the new class information below.';
+  const schedule = '{{className}} · {{schedule}}';
+  const template = options.transfer ? {
+    subject: 'Updated class details for {{studentName}}',
+    body: (templateContainsHtml(preparationTemplate.body)
+      ? '<p><strong>' + notice + '</strong></p><p>' + schedule + '</p>'
+      : notice + '\n' + schedule + '\n\n') + preparationTemplate.body,
+  } : preparationTemplate;
+  const parentSubject = renderTemplateText(template.subject, parentSubjectContext) || getAssignmentSubject(studentName);
+  const studentSubject = renderTemplateText(template.subject, studentSubjectContext) || getAssignmentSubject(studentName);
   const logPayload = {
     className: classData.name,
     courseName: classData.course.name,
@@ -283,6 +302,7 @@ export async function sendEnrollmentAssignmentNotification(
     schedule: classData.schedule,
     meetLink: classData.meetLink || null,
     templateId: preparationTemplate.id,
+    transfer: !!options.transfer,
   };
 
   const parentLogs = await createEmailLogs({
@@ -312,8 +332,8 @@ export async function sendEnrollmentAssignmentNotification(
           ...sharedEmailParams,
           recipientType: 'parent',
           template: {
-            subject: preparationTemplate.subject,
-            body: preparationTemplate.body,
+            subject: template.subject,
+            body: template.body,
             context: templateContext,
           },
         })
@@ -326,8 +346,8 @@ export async function sendEnrollmentAssignmentNotification(
           ...sharedEmailParams,
           recipientType: 'student',
           template: {
-            subject: preparationTemplate.subject,
-            body: preparationTemplate.body,
+            subject: template.subject,
+            body: template.body,
             context: templateContext,
           },
         })
@@ -394,7 +414,8 @@ export async function sendEnrollmentAssignmentNotification(
 // Call only after the transaction commits. A provider problem must never
 // roll back a placement or cause a second placement on retry.
 export async function notifyAdmissionsPlacement(placement: {
-  studentId: string; classId: string; enrollmentId: string; triggeredById: string; expectedRecipients?: string[];
+  studentId: string; classId: string; enrollmentId: string; triggeredById: string;
+  expectedRecipients?: string[]; transfer?: boolean; placementChangedAt?: Date;
 }) {
   const { studentId, classId, ...options } = placement;
   try {

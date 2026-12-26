@@ -508,6 +508,10 @@ model Student {
 // ==================== Program Enrollments ====================
 model ProgramEnrollment {
   id             String           @id @default(cuid())
+  requestedCourseId   String?
+  originalBatchNumber Int?
+  placementChangedAt  DateTime?
+  placementReview     PlacementReview?
   studentId      String
   programId      String
   classId        String? // Null for waitlist
@@ -547,6 +551,18 @@ enum EnrollmentStatus {
   ASSIGNED
   COMPLETED
   DROPPED
+}
+
+// Pending issues only. AccessEvent retains each referral and decision.
+model PlacementReview {
+  enrollmentId     String            @id
+  enrollment       ProgramEnrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  requestedClassId String?
+  reason           String
+  parentAgreed     Boolean
+  raisedById       String
+  createdAt        DateTime          @default(now())
+  @@index([createdAt])
 }
 
 enum PaymentStatus {
@@ -904,6 +920,7 @@ model EmailLog {
   updatedAt         DateTime       @updatedAt
 
   @@index([eventType])
+  @@index([enrollmentId, classId, createdAt])
   @@index([status])
   @@index([recipientEmail])
   @@index([providerMessageId])

@@ -124,7 +124,7 @@ const FONT_TAG_SIZE_MAP: Record<string, string> = {
   '7': '32px',
 };
 
-function templateContainsHtml(value: string): boolean {
+export function templateContainsHtml(value: string): boolean {
   return /<\/?(?:a|b|br|div|em|font|i|li|ol|p|span|strong|u|ul)\b/i.test(value);
 }
 

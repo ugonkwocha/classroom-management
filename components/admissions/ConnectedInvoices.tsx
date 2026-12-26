@@ -120,7 +120,7 @@ export default function ConnectedInvoices({ access, refreshAccess }: {
         </div>
       </div>
       {!canEnrol && <p className="rounded-xl bg-blue-50 p-3 text-blue-950">You can review matches and place enrolled learners. Ask Admin or a designated Support officer to confirm new enrolments.</p>}
-      <PrivateAdmissions access={rights} rows={view.rows} now={now} busy={busy} remembered cms={cms}
+      <PrivateAdmissions onChanged={() => void run('view')} access={rights} rows={view.rows} now={now} busy={busy} remembered cms={cms}
         lookup={number => run('lookup', { number })} save={edit => { void run('practice', edit); }} />
       {owner && <button className="min-h-10 text-sm font-semibold text-red-700" disabled={!!busy}
         onClick={() => { setWarning('disconnect'); window.scrollTo({ top: 0 }); }}>Disconnect test business</button>}

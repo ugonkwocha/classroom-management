@@ -182,6 +182,71 @@ module.exports = async function roleSmoke(browser, db, base, admin) {
   assert.equal((await db.completionDraft.findUniqueOrThrow({ where: { enrollmentId: row.id } })).preparedBy, worker.id);
   console.log('PASS  Mobile Support, pending waitlist, payment restrictions, group placement and draft-only completion');
 
+  // The restored demo family has no real email delivery. Keep the original
+  // placement for the subsequent attendance and completion smoke tests.
+  const alternative = await db.class.create({ data: {
+    name: 'Transfer practice', programId: group.programId, courseId: group.courseId,
+    batch: group.batch, slot: group.slot, capacity: 2, students: [], schedule: 'Thursday, 10am', programLevel: group.programLevel,
+  } });
+  const register = base + '/admissions?view=enrollments';
+  const button2d = (scope, name) => scope.getByRole('button', { name, exact: true });
+  await support.goto(register);
+  await support.getByLabel('Family search').fill('Verified demo');
+  await button2d(support, 'Search').click();
+  await support.getByRole('button', { name: /Verified demo 390/ }).click();
+  await button2d(support, 'Transfer or check email').first().click();
+  const modal = support.getByRole('dialog', { name: 'Group placement' });
+  await modal.getByLabel('Destination class').selectOption(alternative.id);
+  const proceed = button2d(modal, 'Transfer and email');
+  assert(await proceed.isDisabled());
+  await modal.getByLabel('Placement reason').fill('Family requested a different time');
+  assert(await proceed.isDisabled());
+  await modal.getByRole('checkbox', { name: /parent agreed/i }).check();
+  assert(await proceed.isEnabled());
+  assert(await modal.evaluate(el => el.scrollWidth <= el.clientWidth));
+  if (process.env.REVIEW_SCREENSHOTS === '1') {
+    await support.screenshot({ path: 'tmp/admissions-qa/2d-transfer-mobile.png', animations: 'disabled' });
+  }
+  await button2d(modal, 'Refer to Admin').click();
+  await support.getByText(/Sent to Admin review/).waitFor();
+  await admin.setViewportSize({ width: 1366, height: 900 });
+  await admin.goto(register);
+  await button2d(admin, 'Admin review').click();
+  await button2d(admin, 'Review case').click();
+  const review = admin.getByRole('dialog', { name: 'Group placement' });
+  await review.getByText('Family requested a different time').waitFor();
+  assert.equal(await review.getByLabel('Destination class').inputValue(), alternative.id);
+  assert(await button2d(review, 'Transfer and email').isDisabled());
+  await review.getByLabel('Placement reason').fill('Family chose to keep their current class');
+  if (process.env.REVIEW_SCREENSHOTS === '1') {
+    await admin.screenshot({ path: 'tmp/admissions-qa/2d-admin-review.png', animations: 'disabled' });
+  }
+  await button2d(review, 'Close review without changes').click();
+  await admin.getByText(/Review closed/).first().waitFor();
+  await button2d(admin, 'Email issues').click();
+  await button2d(admin, 'Check email').first().waitFor();
+  assert.equal(await db.placementReview.count({ where: { enrollmentId: row.id } }), 0);
+  assert.equal((await db.programEnrollment.findUniqueOrThrow({ where: { id: row.id } })).classId, group.id);
+  // Complete a transfer in the same programme and return to the first
+  // group. The failed email from the original stay must remain ineligible.
+  for (const targetId of [alternative.id, group.id]) {
+    await button2d(support, 'Transfer or check email').first().click();
+    await modal.getByLabel('Destination class').selectOption(targetId);
+    await modal.getByLabel('Placement reason').fill('Parent confirmed this timetable');
+    await modal.getByRole('checkbox', { name: /parent agreed/i }).check();
+    await proceed.click();
+    await modal.waitFor({ state: 'hidden', timeout: 20000 });
+    await support.getByText(/Transfer saved/).waitFor();
+    assert.equal((await db.programEnrollment.findUniqueOrThrow({ where: { id: row.id } })).classId, targetId);
+    await call(admin, 'email-logs/' + delivery.id + '/resend', 409, {});
+  }
+  const latest = await db.emailLog.findFirstOrThrow({ where: { enrollmentId: row.id }, orderBy: { createdAt: 'desc' } });
+  assert.match(latest.subject, /Updated class details for Child 1/);
+  assert.equal(latest.payload.transfer, true);
+  await admin.setViewportSize({ width: 390, height: 844 });
+  await db.class.delete({ where: { id: alternative.id } });
+  console.log('PASS  Mobile transfer safeguards, Admin referral, unchanged seat and class email queue');
+
   await require('./admissions-browser-smoke')({ support, admin, base, db, call });
 
   // Hold a live search while the worker switches roles. It must never repopulate the next workspace.

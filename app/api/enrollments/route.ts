@@ -1,3 +1,5 @@
+import { placeWaitlisted, PlacementError } from '@/lib/admissions-placement';
+import { reviewEnabled } from '@/lib/admissions-review-environment';
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getActiveSessionUser } from '@/lib/auth';
@@ -93,8 +95,7 @@ export async function POST(request: NextRequest) {
 
   try {
     const data = await request.json();
-    console.log('[API] Creating enrollment with data:', data);
-    console.log('[API] Stack trace:', new Error().stack);
+
 
     const batchNumber = Number(data.batchNumber || 1);
 
@@ -142,22 +143,15 @@ export async function POST(request: NextRequest) {
     const status = data.status;
     const classId = status === 'ASSIGNED' ? data.classId || null : data.classId;
 
-    if (status === 'ASSIGNED' && classId) {
+    const unified = reviewEnabled();
+    if (unified && Boolean(classId) !== (status === 'ASSIGNED')) {
+      return NextResponse.json({ error: 'Check the class and enrolment status.' }, { status: 400 });
+    }
+    if (!unified && status === 'ASSIGNED' && classId) {
       await ensureClassHasActivePreparationTemplate(prisma, classId);
     }
 
-    const enrollment = await prisma.programEnrollment.create({
-      data: {
-        studentId: data.studentId,
-        programId: data.programId,
-        classId,
-        batchNumber,
-        status,
-        paymentStatus: normalizePaymentStatus(data.paymentStatus || 'PENDING'),
-        priceType: data.priceType || 'FULL_PRICE',
-        priceAmount: data.priceAmount || 60000,
-      },
-      include: {
+    const include = {
         student: true,
         program: true,
         class: true,
@@ -170,10 +164,23 @@ export async function POST(request: NextRequest) {
             role: true,
           },
         },
-      },
-    });
-
-    console.log('Successfully created enrollment:', enrollment);
+      } as const;
+    const dataForEnrollment = {
+        studentId: data.studentId,
+        programId: data.programId,
+        classId: unified ? null : classId,
+        batchNumber,
+        status: unified && classId ? 'WAITLIST' : status,
+        paymentStatus: normalizePaymentStatus(data.paymentStatus || 'PENDING'),
+        priceType: data.priceType || 'FULL_PRICE',
+        priceAmount: data.priceAmount || 60000,
+      };
+    const { enrollment, placement } = await prisma.$transaction(async tx => {
+      const created = await tx.programEnrollment.create({ data: dataForEnrollment, include });
+      if (!unified || !classId) return { enrollment: created, placement: undefined };
+      const placement = await placeWaitlisted(tx, created, classId, sessionUser.userId);
+      return { enrollment: await tx.programEnrollment.findUniqueOrThrow({ where: { id: created.id }, include }), placement };
+    }, { isolationLevel: 'Serializable' });
     let emailNotification = null;
 
     if (enrollment.status === 'ASSIGNED' && enrollment.classId) {
@@ -181,6 +188,7 @@ export async function POST(request: NextRequest) {
         emailNotification = await sendEnrollmentAssignmentNotification(enrollment.studentId, enrollment.classId, {
           enrollmentId: enrollment.id,
           triggeredById: sessionUser.userId,
+          ...placement,
         });
       } catch (emailError) {
         console.error('[POST /api/enrollments] Enrollment created, but email notification failed:', emailError);
@@ -193,6 +201,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ ...enrollment, emailNotification }, { status: 201 });
   } catch (error) {
+    if (error instanceof PlacementError) return NextResponse.json({ error: error.message }, { status: 409 });
     console.error('Error creating enrollment:', error);
     const errorMessage = error instanceof Error ? error.message : String(error);
     return NextResponse.json(

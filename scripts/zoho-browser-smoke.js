@@ -237,6 +237,10 @@ module.exports = async function zohoSmoke({ actorId, admin, superPage: page, bas
     await capture('invoice-completed');
     await click('View details');
     await page.getByText('Class email sent.').nth(1).waitFor();
+    await page.getByRole('button', { name: 'Transfer or check email', exact: true }).first().click();
+    const placementDialog = page.getByRole('dialog', { name: 'Group placement' });
+    await placementDialog.getByText('Python Explorers', { exact: true }).waitFor();
+    await placementDialog.getByRole('button', { name: 'Close placement' }).click();
     assert.equal(messages.length, 2);
     assert.deepEqual(messages.map(m => m.subject), ['Class for Femi Daramola', 'Class for Kemi Daramola']);
     for (const message of messages) {

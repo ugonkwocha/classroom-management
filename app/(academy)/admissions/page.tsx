@@ -3,6 +3,7 @@
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { workspaceRequest, card, inputStyle, actionStyle } from '@/components/OperationalWorkspace';
+import { PlacementAction } from '@/components/admissions/GroupPlacement';
 import { WhatsAppFields } from '@/components/WhatsAppFields';
 import { PhoneInput } from '@/components/ui';
 import { whatsappDraft, whatsappPayload } from '@/lib/whatsapp';
@@ -148,13 +149,17 @@ export default function Admissions() {
           const enrollmentId = row.id;
           return <div className="space-y-3 border-t pt-3 text-sm" key={row.id}>
             <p className="font-semibold">{row.program.name} · Batch {row.batchNumber} · {row.class?.name || 'Waitlist'} · Payment {row.paymentStatus.toLowerCase()}</p>
+            {detail.placementEmail && row.claim !== 'busy' &&
+              <PlacementAction id={enrollmentId} familyId={detail.family.id}
+                label={row.class ? 'Transfer or check email' : 'Review placement'}
+                onSave={text => { void run(async () => { await open(detail.family.id); setMessage(text); }); }} />}
             {row.status === 'WAITLIST' && <>
               {row.claim === 'busy' && <p>Another officer is working on this case.</p>}
               {row.claim === 'open' && <button disabled={busy} className={actionStyle}
                 onClick={() => save('claim', { enrollmentId }, 'Claimed for 20 minutes.')}>Claim case</button>}
               {row.claim === 'mine' && <>
                 <button className="text-blue-700" disabled={busy} onClick={() => save('release', { enrollmentId }, 'Case released.')}>Release case</button>
-                {row.paymentStatus !== 'PENDING' && groups.length > 0 && !detail.family.guardians[0]?.needsReview &&
+                {!detail.placementEmail && row.paymentStatus !== 'PENDING' && groups.length > 0 && !detail.family.guardians[0]?.needsReview &&
                   <form className="flex flex-wrap gap-2" onSubmit={e => {
                     e.preventDefault();
                     save('place', { enrollmentId, classId: new FormData(e.currentTarget).get('group') }, 'Placed in group. Admin can send the allocation.');

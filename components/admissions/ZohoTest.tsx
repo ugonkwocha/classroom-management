@@ -222,7 +222,7 @@ export default function ZohoTest({ refreshAccess }: { refreshAccess: () => Promi
           <button className={actionStyle + ' inline-flex items-center gap-2'} disabled={!!busy || now < view.checked + 15000}
             onClick={() => run('sync')}><FiRefreshCw /> Check now</button>
         </div>
-        <PrivateAdmissions key={view.started} rows={view.rows} now={now} busy={busy} remembered={!!view.remembered} cms={cms}
+        <PrivateAdmissions onChanged={() => void run('status')} key={view.started} rows={view.rows} now={now} busy={busy} remembered={!!view.remembered} cms={cms}
           lookup={number => run('lookup', { number, started: view.started })}
           save={edit => { void run('practice', edit); }} />
         <p className={muted}>Zoho supplies the payment status. Disconnecting leaves CMS enrolments and email logs in place. {view.remembered ?

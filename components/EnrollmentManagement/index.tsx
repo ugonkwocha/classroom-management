@@ -24,6 +24,7 @@ import {
   FiUsers,
 } from 'react-icons/fi';
 import { useClasses, useCourses, usePrograms, useStudents, useTeachers } from '@/lib/hooks';
+import { PlacementAction, PlacementTasks } from '@/components/admissions/GroupPlacement';
 import { useAuth } from '@/lib/hooks/useAuth';
 import { PERMISSIONS } from '@/lib/permissions';
 import { fetchWithAuth } from '@/lib/fetch-with-auth';
@@ -259,11 +260,12 @@ function PurchaseBreakdown({ row, rows }: { row: EnrollmentRow; rows: Enrollment
   </section>;
 }
 
-export function EnrollmentManagement({ viewMode }: { viewMode: ViewMode }) {
+export function EnrollmentManagement({ viewMode, unified = false }: { viewMode: ViewMode; unified?: boolean }) {
+  const [tasks, setTasks] = useState<'review' | 'email' | null>(null);
   const router = useRouter();
   const { hasPermission, user } = useAuth();
-  const { students, isLoaded: studentsLoaded, updateStudent } = useStudents();
-  const { classes, isLoaded: classesLoaded } = useClasses();
+  const { students, isLoaded: studentsLoaded, refreshStudents, updateStudent } = useStudents();
+  const { classes, refreshClasses, isLoaded: classesLoaded } = useClasses();
   const { programs, isLoaded: programsLoaded } = usePrograms();
   const { courses } = useCourses();
   const { teachers } = useTeachers();
@@ -784,6 +786,13 @@ export function EnrollmentManagement({ viewMode }: { viewMode: ViewMode }) {
     }
   };
 
+  function refreshPlacement(text: string) {
+    setMessage({ type: 'success', text });
+    void refreshStudents();
+    void refreshClasses();
+    if (viewMode === 'WAITLIST') void fetchWaitlistQueue();
+  }
+
   const ensureWaitlistClaimForAssignment = async (row: EnrollmentRow) => {
     if (row.enrollment.status !== 'WAITLIST') return;
 
@@ -914,6 +923,7 @@ export function EnrollmentManagement({ viewMode }: { viewMode: ViewMode }) {
       return;
     }
 
+    if (unified && !window.confirm('Send the current assignment again to all eligible recipients? To retry only a failed address, use Transfer or check email.')) return;
     setResendingId(row.enrollment.id);
     setMessage(null);
 
@@ -1075,12 +1085,18 @@ export function EnrollmentManagement({ viewMode }: { viewMode: ViewMode }) {
             >
               Waitlist
             </Link>
+            {unified && (['review', 'email'] as const).map(key => <button type="button" key={key}
+              aria-expanded={tasks === key} onClick={() => setTasks(tasks === key ? null : key)}
+              className={'rounded-xl px-3 py-2 text-sm font-bold ' + (tasks === key ? 'bg-blue-100 text-blue-900' : 'text-slate-600 hover:bg-white')}>
+              {key === 'review' ? 'Admin review' : 'Email issues'}
+            </button>)}
           </div>
 
           <button type="button" className="ml-2 inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-blue-700 md:hidden"
             onClick={() => setShowFilters(value => !value)} aria-controls="enrollment-filters" aria-expanded={showFilters}>
             <FiFilter aria-hidden /> Filters{filterCount > 0 && ' (' + filterCount + ')'}
           </button>
+          {unified && tasks && <div className="mt-4"><PlacementTasks key={tasks} mode={tasks} onSave={refreshPlacement} /></div>}
           <div id="enrollment-filters" className={(showFilters ? 'grid ' : 'hidden ') + 'mt-4 gap-3 sm:grid-cols-2 md:grid ' + (viewMode === 'ALL' ? 'xl:grid-cols-5' : 'lg:grid-cols-3')}>
             <label className="min-w-0 text-xs font-bold uppercase tracking-wide text-slate-600">
               Program
@@ -1396,6 +1412,11 @@ export function EnrollmentManagement({ viewMode }: { viewMode: ViewMode }) {
                             )}
                           </div>
 
+                          {unified ? <div className="space-y-2">
+                            <PlacementAction id={row.enrollment.id} label="Review placement" onSave={refreshPlacement}
+                              disabled={claim.isOther || isUpdating || !canUpdate} />
+                            {paymentStatus !== 'CONFIRMED' && <p className="text-xs text-amber-900">Awaiting payment confirmation</p>}
+                          </div> : (
                           <div className="space-y-2">
                             <div className="flex flex-col gap-2 sm:flex-row">
                               <select
@@ -1435,6 +1456,7 @@ export function EnrollmentManagement({ viewMode }: { viewMode: ViewMode }) {
                               </p>
                             )}
                           </div>
+                          )}
 
                           <div className="flex flex-wrap gap-2 xl:justify-end">
                             <button
@@ -1539,6 +1561,10 @@ export function EnrollmentManagement({ viewMode }: { viewMode: ViewMode }) {
                             {course?.name || currentClass?.schedule || 'Choose a class'}{teacher ? ` · ${teacher.firstName} ${teacher.lastName}` : ''}
                           </p>
                         </div>
+                        {unified ? (['WAITLIST', 'ASSIGNED'].includes(row.enrollment.status) &&
+                          <PlacementAction id={row.enrollment.id} disabled={getClaimState(row.enrollment, user?.id).isOther || isUpdating || !canUpdate}
+                            label={row.enrollment.classId ? 'Transfer or check email' : 'Review placement'} onSave={refreshPlacement} />
+                        ) : <>
                         <div className="flex max-w-lg flex-col gap-2 sm:flex-row">
                           <select
                             aria-label="Class assignment"
@@ -1577,6 +1603,7 @@ export function EnrollmentManagement({ viewMode }: { viewMode: ViewMode }) {
                             {getAssignedCount(selectedClass.id, row.enrollment.id)} of {selectedClass.capacity} seats filled
                           </p>
                         )}
+                        </>}
                       </div>
                       {canUpdate && <details>
                         <summary className="cursor-pointer py-2 font-semibold text-blue-700">Correct payment or enrollment status</summary>

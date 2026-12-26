@@ -22,7 +22,8 @@ const choices: Record<Journey, string> = {
 const link = 'inline-flex min-h-10 items-center gap-2 font-semibold text-blue-700 hover:underline';
 const muted = 'text-sm leading-relaxed text-slate-600';
 
-export default function PrivateAdmissions({ access, rows, now, busy, remembered, lookup, save, cms }: {
+export default function PrivateAdmissions({ access, rows, now, busy, remembered, lookup, save, cms, onChanged }: {
+  onChanged?: () => void;
   access?: InvoiceAccess;
   rows: PrivatePayment[];
   now: number;
@@ -108,7 +109,7 @@ export default function PrivateAdmissions({ access, rows, now, busy, remembered,
       <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-4">
         <Payment row={payment} />
       </div>
-      {!selection.examples ? payment.placement?.completedAt ? <PlacementSummary row={payment} support={access?.support} /> :
+      {!selection.examples ? payment.placement?.completedAt ? <PlacementSummary refresh={onChanged} row={payment} support={access?.support} /> :
         <CmsEnrolment access={access} key={payment.caseKey} row={payment} suggestions={suggestions[payment.caseKey]} refresh={() => refresh(payment.caseKey)} cms={cms} busy={busy} remembered={remembered} /> : <>
       <div className="rounded-xl bg-blue-50 px-4 py-3 text-sm leading-relaxed text-blue-950">
         <p>Only the payment above is real. Families, placements, WhatsApp replies and emails are simulated.</p>

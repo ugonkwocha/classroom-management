@@ -57,7 +57,8 @@ export type GroupChoice = {
 };
 export type FamilyDetail = FamilyMatch & {
   prices: AdmissionPrice[];
-  guardianId: string; warning: string; students: { id: string; name: string; recipients?: string[]; emailStatus?: string }[];
+  guardianId: string; warning: string; students: { id: string; name: string; recipients?: string[]; emailStatus?: string;
+    placement?: { course: string; name: string; batch: number; schedule: string; active: boolean } }[];
   options: { programId: string; program: string; batch: number; groups: GroupChoice[];
     assigned: string[]; waitlisted: string[] }[];
 };
@@ -68,7 +69,7 @@ export type CmsResult = {
 export type InvoicePlacement = {
   purchaseId?: string;
   guardian: string; programme: string; batch: number;
-  learners: { name: string; group?: string; course?: string; schedule?: string; email?: string; emailIssue?: boolean }[];
+  learners: { name: string; active?: boolean; group?: string; course?: string; schedule?: string; email?: string; emailIssue?: boolean }[];
   completedAt?: string;
 };
 export type PrivatePayment = {

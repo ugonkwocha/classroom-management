@@ -2,6 +2,7 @@
 
 import type { InvoiceAccess } from '@/lib/admissions-connection';
 
+import { PlacementAction } from './GroupPlacement';
 import PriceReview from './PriceReview';
 import { pricePlan, supportedInvoice, type InvoiceAmount } from '@/lib/admission-pricing';
 
@@ -222,17 +223,19 @@ function Choice({ family, invoice, act, previous, canEnrol = true }: { canEnrol?
 }
 
 function Placement({ family, draft, act }: { family: FamilyDetail; draft: PrivatePayment['enrolment']; act: Act }) {
+  const [message, setMessage] = useState('');
   const [groups, setGroups] = useState<Record<string, string>>({});
   const option = family.options.find(p => p.programId === draft.programId && p.batch === draft.batch);
   if (!option) return <p className={alert}>This batch is closed or has no active classes. Check Enrollments for the current placement.</p>;
   return <div className="min-w-0 space-y-3">
     <div><h3 className={title}>3. Place learners</h3>
       <p className={muted}>{option.program} · Batch {option.batch}</p></div>
+    {message && <p role="status">{message}</p>}
     {draft.seats.map(seat => {
       const student = family.students.find(s => s.id === seat.studentId);
       if (!student) return <p key={seat.studentId} className={alert}>Learner unavailable. Check the family again.</p>;
       const choices = option.groups.filter(g => g.courseId === seat.courseId);
-      const current = option.groups.find(g => g.id === seat.classId);
+      const current = student.placement;
       const groupId = groups[student.id] || '';
       const selected = choices.find(g => g.id === groupId);
       const recipients = student.recipients ?? [];
@@ -242,7 +245,7 @@ function Placement({ family, draft, act }: { family: FamilyDetail; draft: Privat
         <div><h4 className="font-bold">{student.name}</h4><p className={muted}>{current?.course ?? choices[0]?.course ?? 'Course unavailable'}</p></div>
         {seat.classId ? <>
           <p className="flex items-center gap-2 font-semibold text-emerald-800"><FiCheckCircle />Placed</p>
-          <p>{current ? current.name + ' · ' + current.schedule : 'Check the current class in Enrollments.'}</p>
+          <p>{current ? current.name + ' · Batch ' + current.batch + ' · ' + current.schedule : 'Check the current class in Enrollments.'}</p>
           <p role="status" className={sent ? 'text-emerald-800' : alert}>{student.emailStatus}</p>
         </> : option.assigned.includes(student.id) ?
           <p className={alert}>Already assigned in this batch. Review the enrolment.</p> : <>
@@ -261,6 +264,9 @@ function Placement({ family, draft, act }: { family: FamilyDetail; draft: Privat
           <button className={actionStyle} disabled={!selected?.available || !selected.template || !canEmail}
             onClick={() => act({ kind: 'place', studentId: student.id, classId: groupId, recipients })}>Place and email</button>
         </>}
+        {(!seat.classId || current?.active) && <PlacementAction id={seat.enrollmentId} familyId={family.id}
+          label={seat.classId ? 'Transfer or check email' : 'Review placement options'}
+          onSave={value => { setMessage(value); act({ kind: 'open', familyId: family.id }); }} />}
       </article>;
     })}
   </div>;

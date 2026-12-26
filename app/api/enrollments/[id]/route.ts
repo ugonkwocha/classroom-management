@@ -1,3 +1,5 @@
+import { placeWaitlisted } from '@/lib/admissions-placement';
+import { reviewEnabled } from '@/lib/admissions-review-environment';
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getActiveSessionUser } from '@/lib/auth';
@@ -117,6 +119,7 @@ export async function PUT(
     }
     console.log('[PUT /api/enrollments/:id] Updating enrollment:', id, 'with data:', { classId: data.classId, batchNumber: data.batchNumber, status: data.status });
 
+    let placement: Awaited<ReturnType<typeof placeWaitlisted>> | undefined;
     let shouldSendAssignmentNotification = false;
     let notificationStudentId = '';
     let notificationClassId = '';
@@ -196,6 +199,25 @@ export async function PUT(
       );
       notificationStudentId = currentEnrollment.studentId;
       notificationClassId = effectiveClassId || '';
+
+      if (reviewEnabled()) {
+        if (nextStatus === 'ASSIGNED' && !effectiveClassId) throw new Error('Choose a class before placing the learner.');
+        if (nextBatchNumber !== currentEnrollment.batchNumber) throw new Error('Use Admissions to review a batch change.');
+        if (shouldSendAssignmentNotification) {
+          if (currentEnrollment.classId) throw new Error('Use Transfer in Admissions to record parent agreement and a reason.');
+          if (hasPriceAmountUpdate || 'priceType' in data ||
+            ('paymentStatus' in data && normalizePaymentStatus(data.paymentStatus) !== normalizePaymentStatus(currentEnrollment.paymentStatus))) {
+            throw new Error('Review payment separately before placement.');
+          }
+          placement = await placeWaitlisted(tx, currentEnrollment, effectiveClassId, sessionUser.userId);
+          return tx.programEnrollment.findUniqueOrThrow({ where: { id }, include: {
+            student: true, class: true, program: true, claimedBy: { select: { id: true, firstName: true, lastName: true, role: true, email: true } },
+          } });
+        }
+        if (currentEnrollment.status !== nextStatus && await tx.placementReview.count({ where: { enrollmentId: id } })) {
+          throw new Error('Resolve the open placement review first.');
+        }
+      }
 
       if (effectiveClassId) {
         const targetClass = await tx.class.findUnique({
@@ -410,6 +432,7 @@ export async function PUT(
         emailNotification = await sendEnrollmentAssignmentNotification(notificationStudentId, notificationClassId, {
           enrollmentId: enrollment.id,
           triggeredById: sessionUser.userId,
+          ...placement,
         });
       } catch (emailError) {
         console.error('[PUT /api/enrollments/:id] Assignment saved, but email notification failed:', emailError);
