@@ -5,6 +5,7 @@ import { FiLock, FiRefreshCw } from 'react-icons/fi';
 import { actionStyle, inputStyle } from '@/components/OperationalWorkspace';
 import { fetchWithAuth } from '@/lib/fetch-with-auth';
 import type { ConfirmationView, TrialView } from '@/lib/zoho-invoice-trial';
+import type { CmsRequest, CmsResult } from '@/lib/zoho-admissions';
 import PrivateAdmissions from './PrivateAdmissions';
 
 const endpoint = '/api/portal/admissions/zoho';
@@ -25,7 +26,7 @@ export default function ZohoTest() {
   const pending = useRef(false);
   const panelRef = useRef<HTMLElement>(null);
 
-  const run = useCallback(async (action: 'status' | 'connect' | 'confirm' | 'sync' | 'disconnect' | 'lookup' | 'practice', fields = {}) => {
+  const run = useCallback(async (action: 'status' | 'connect' | 'confirm' | 'sync' | 'disconnect' | 'lookup' | 'practice' | 'cms', fields = {}) => {
     if (pending.current) return;
     pending.current = true;
     setBusy(action);
@@ -47,15 +48,18 @@ export default function ZohoTest() {
       setResumable(restoring && !response.ok && ![401, 403, 410].includes(response.status));
       if (!response.ok) {
         if ([401, 403, 404, 410].includes(response.status)) setView(null);
-        else if (response.status === 409 && result.view) setView(result.view);
+        else if (response.status === 409 && result.view) {
+          setView(result.view);
+          if (action === 'cms') return { directory: { error: result.error } as CmsResult };
+        }
         setError(result.error || 'Unable to check Zoho right now.');
       } else {
         setView(result.view);
-        if (restoring && (action === 'lookup' || action === 'practice')) {
+        if (restoring && (action === 'lookup' || action === 'practice' || action === 'cms')) {
           setError('Your connection resumed. Open the invoice again to repeat the last step.');
           return;
         }
-        return { foundKey: result.foundKey as string | undefined };
+        return { foundKey: result.foundKey as string | undefined, directory: result.directory as CmsResult | undefined };
       }
     } catch {
       setError('Unable to reach staging. Reload the test to check the connection.');
@@ -70,6 +74,7 @@ export default function ZohoTest() {
       }
     }
   }, []);
+  const cms = useCallback(async (input: CmsRequest) => (await run('cms', input))?.directory, [run]);
 
   useEffect(() => {
     void run('status');
@@ -113,7 +118,7 @@ export default function ZohoTest() {
   return <section ref={panelRef} className="min-w-0 scroll-mt-20 space-y-4 text-sm text-slate-900" aria-label="Private Zoho test">
     <div className="rounded-2xl bg-[#082850] p-5 text-white">
       <h2 className="flex items-center gap-2 text-lg font-bold"><FiLock /> Private Zoho test</h2>
-      <p className="mt-1 leading-6 text-blue-100">Your invoices and Admissions practice stay private. Nothing enters the shared queue or changes in Zoho.</p>
+      <p className="mt-1 leading-6 text-blue-100">Use staging families and classes. Your invoices and test enrolments stay private. Shared rosters and Zoho stay unchanged.</p>
     </div>
     {error && <div role="alert" className="space-y-2 rounded-xl bg-amber-50 p-4 text-amber-950">
       <p className="font-semibold">{error}</p>
@@ -188,7 +193,7 @@ export default function ZohoTest() {
           <button className={actionStyle + ' inline-flex items-center gap-2'} disabled={!!busy || now < view.checked + 15000}
             onClick={() => run('sync')}><FiRefreshCw /> Check now</button>
         </div>
-        <PrivateAdmissions key={view.started} rows={view.rows} busy={busy} remembered={!!view.remembered}
+        <PrivateAdmissions key={view.started} rows={view.rows} busy={busy} remembered={!!view.remembered} cms={cms}
           lookup={number => run('lookup', { number, started: view.started })}
           save={edit => { void run('practice', edit); }} />
         <p className={muted}>Zoho supplies the payment status. No bank checks or messages are sent. {view.remembered ?
@@ -204,7 +209,7 @@ function Disconnect({ remembered, busy, clear }: { remembered: boolean; busy: bo
   if (!warning) return <button className={style} disabled={busy}
     onClick={() => remembered ? setWarning(true) : clear()}>Disconnect</button>;
   return <div className="w-full space-y-2 rounded-xl bg-amber-50 p-3 text-amber-950">
-    <p role="alert">Disconnecting clears all saved private scenarios for this connection. To continue later, sign out of staging instead.</p>
+    <p role="alert">Disconnecting clears all test enrolments, placements and saved examples for this connection. To continue later, sign out of staging instead.</p>
     <div className="flex flex-wrap gap-2">
       <button className={style + ' bg-white'} disabled={busy} onClick={() => setWarning(false)}>Keep connection</button>
       <button className={style + ' bg-red-700 text-white'} disabled={busy} onClick={clear}>Disconnect and clear progress</button>

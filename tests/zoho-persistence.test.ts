@@ -83,6 +83,38 @@ async function signBackIn(invoices = pages()) {
   return (await response.json()).view.rows;
 }
 
+const cms = (key: string, command: object, version: string | null = null) =>
+  post({ action: 'cms', caseKey: key, version, command });
+async function directory() {
+  const family = await prisma.family.create({ data: {
+    displayName: 'Household ' + counter,
+    guardians: { create: { firstName: 'Jane', lastName: 'Valid' + counter, isPrimary: true,
+      emailNormalized: 'private' + counter + '@example.invalid', phoneNormalized: '2348011233445' } },
+    students: { create: [{ firstName: 'Ayo', lastName: 'Family' }, { firstName: 'Obi', lastName: 'Family' }] },
+  }, include: { guardians: true, students: true } });
+  const course = await prisma.course.create({ data: { name: 'Code course ' + counter, programLevels: ['Basic'] } });
+  const program = await prisma.program.create({ data: {
+    name: 'Club ' + counter, season: (await prisma.seasonOption.findFirstOrThrow()).code, year: 2027,
+    startDate: new Date(), batches: 2, slots: ['Noon'], type: 'HOLIDAY_CAMP',
+    batchSchedules: { create: { batchNumber: 2, startDate: new Date(Date.now() - 8 * 86400000) } },
+  } });
+  const group = await prisma.class.create({ data: {
+    name: 'Group ' + counter, programId: program.id, courseId: course.id, batch: 1, slot: 'Noon',
+    capacity: 2, students: ['hidden-roster-id'], schedule: 'Monday', programLevel: 'Basic', meetLink: 'https://example.invalid/private',
+  } });
+  const { id: familyId } = family;
+  const guardianId = family.guardians[0].id;
+  const seats = family.students.map(s => ({ studentId: s.id, courseId: course.id }));
+  const enrol = { kind: 'enrol', familyId, guardianId, programId: program.id, batch: 1, seats, confirmed: true };
+  const place = { kind: 'place', studentId: seats[0].studentId, classId: group.id };
+  return { familyId, guardianId, enrol, place, group, seats };
+}
+const sharedSnapshot = () => Promise.all([
+  prisma.family.findMany(), prisma.student.findMany(), prisma.parentGuardian.findMany(), prisma.class.findMany(),
+  prisma.programEnrollment.findMany(), prisma.enrollmentPaymentRecord.count(), prisma.emailLog.count(),
+  prisma.admissionsRehearsal.count(), prisma.accessEvent.count(),
+]);
+
 describe.skipIf(process.env.ZOHO_INTEGRATION_TESTS !== '1')('Remembered private Zoho connection', () => {
   beforeAll(() => {
     const db = new URL(process.env.DATABASE_URL || '');
@@ -104,6 +136,101 @@ describe.skipIf(process.env.ZOHO_INTEGRATION_TESTS !== '1')('Remembered private 
     await prisma.user.delete({ where: { id: owner.id } });
   });
   afterAll(async () => { await prisma.$disconnect(); });
+
+  it('uses the private directory only for a paid case and returns the minimum matching details', async () => {
+    const fixture = await directory();
+    const search = { kind: 'search', query: 'Jane Valid' + counter };
+    expect((await cms('invalid', search)).status).toBe(410);
+    const [old] = await paidRows();
+    expect((await cms('invalid', search)).status).toBe(409);
+    expect((await cms(old.caseKey, { kind: 'search', query: 'ab' })).status).toBe(409);
+    const sealed = (await stored()).sealed;
+    for (const query of [search.query, 'private' + counter + '@example.invalid', '0801 123 3445', 'Ayo Family']) {
+      const response = await cms(old.caseKey, { kind: 'search', query });
+      expect(response.status).toBe(200);
+      expect(response.headers.get('cache-control')).toContain('private, no-store');
+      const result = await response.json();
+      expect(result.directory.matches).toContainEqual(expect.objectContaining({ id: fixture.familyId, ending: '3445' }));
+      expect(JSON.stringify(result)).not.toMatch(/2348011233445|@example.invalid|hidden-roster-id|meetLink/);
+    }
+    const open = { kind: 'open', familyId: fixture.familyId };
+    const detail = await (await cms(old.caseKey, open)).json();
+    expect(detail.directory.family.students).toHaveLength(2);
+    expect(JSON.stringify(detail)).not.toMatch(/2348011233445|@example.invalid|hidden-roster-id|meetLink/);
+    expect((await stored()).sealed).toBe(sealed);
+    expect(JSON.stringify(await status())).not.toContain('Household');
+    const another = await prisma.user.create({ data: { email: 'unrelated@example.invalid', password: 'unused',
+      firstName: 'Other', lastName: 'Officer', role: 'SUPERADMIN' } });
+    const requestBody = { action: 'cms', caseKey: old.caseKey, command: open, version: null };
+    const denied = await POST(request(requestBody, generateToken(another)));
+    expect(denied.status).toBe(410);
+    expect(await denied.text()).not.toMatch(/Household|Current payer|Valid|OLD-1/);
+    expect((await POST(request(requestBody, login, ''))).status).toBe(410);
+    expect((await stored()).sealed).toBe(sealed);
+  });
+
+  it('saves only private CMS identifiers and resumes a sibling placement without changing shared data', async () => {
+    const { enrol, place, seats, group, familyId } = await directory();
+    const [old] = await paidRows();
+    await prisma.programEnrollment.create({ data: { studentId: seats[0].studentId, programId: group.programId, status: 'WAITLIST' } });
+    const snapshot = await sharedSnapshot();
+    const first = await (await cms(old.caseKey, enrol)).json();
+    expect(first.directory.family.options.find(o => o.programId === group.programId).waitlisted).toEqual([seats[0].studentId]);
+    const draft = first.view.rows[0].enrolment;
+    const placed = await (await cms(old.caseKey, place, draft.version)).json();
+    const version = placed.view.rows[0].enrolment.version;
+    expect((await cms(old.caseKey, { kind: 'clear' }, draft.version)).status).toBe(409);
+    expect((await cms(old.caseKey, { ...place, studentId: seats[1].studentId }, version)).status).toBe(409);
+    const record = await stored();
+    expect(JSON.stringify(record)).not.toContain(familyId);
+    const saved = openTrial({ userId: owner.id, tokenVersion: owner.tokenVersion }, device.split('=')[1], record.sealed);
+    expect(JSON.stringify(saved)).not.toMatch(/Jane|Valid|Ayo|Family|3445|OLD-1|Monday|Earlier payer/);
+    expect(saved.practice[0].enrolment.seats[0].classId).toBe(group.id);
+    const [resumed] = await signBackIn();
+    expect(resumed.enrolment).toEqual(placed.view.rows[0].enrolment);
+    expect((await cms(resumed.caseKey, { kind: 'open', familyId }, version)).status).toBe(200);
+    const undo = await (await cms(resumed.caseKey, { ...place, classId: null }, version)).json();
+    const undone = undo.view.rows[0].enrolment;
+    expect(undone.seats[0].classId).toBeNull();
+    expect((await cms(resumed.caseKey, { kind: 'clear' }, undone.version)).status).toBe(200);
+    expect((await signBackIn()).map(row => row.number)).toEqual(['NEW-2']);
+    expect(await sharedSnapshot()).toEqual(snapshot);
+  });
+
+  it('rechecks family, course, batch, roster and capacity when saving, including across invoices', async () => {
+    const { enrol, place, seats, group, familyId, guardianId } = await directory();
+    const [old, fresh] = await paidRows();
+    const one = { ...enrol, seats: [seats[0]] };
+    for (const invalid of [{ confirmed: false }, { guardianId: 'different' }, { batch: 2 },
+      { seats: [seats[0], seats[0]] }, { seats: [{ ...seats[0], studentId: 'elsewhere' }] },
+      { seats: [{ ...seats[0], courseId: 'elsewhere' }] }]) {
+      expect((await cms(old.caseKey, { ...one, ...invalid })).status).toBe(409);
+    }
+    const result = await (await cms(old.caseKey, one)).json();
+    const first = result.view.rows[0].enrolment;
+    expect((await cms(fresh.caseKey, one)).status).toBe(409);
+    expect((await cms(old.caseKey, { ...place, classId: 'wrong' }, first.version)).status).toBe(409);
+    expect((await cms(old.caseKey, place, first.version)).status).toBe(200);
+    const other = await (await cms(fresh.caseKey, { ...one, seats: [seats[1]] })).json();
+    const version = other.view.rows[1].enrolment.version;
+    const tryPlace = async () => (await cms(fresh.caseKey, { ...place, studentId: seats[1].studentId }, version)).status;
+    expect(await tryPlace()).toBe(409);
+    await prisma.class.update({ where: { id: group.id }, data: { capacity: 4, isArchived: true } });
+    expect(await tryPlace()).toBe(409);
+    await prisma.class.update({ where: { id: group.id }, data: { isArchived: false } });
+    await prisma.parentGuardian.update({ where: { id: guardianId }, data: { needsReview: true } });
+    expect(await tryPlace()).toBe(409);
+    await prisma.parentGuardian.update({ where: { id: guardianId }, data: { needsReview: false } });
+    await prisma.programEnrollment.create({ data: { programId: group.programId, studentId: seats[1].studentId,
+      status: 'ASSIGNED', classId: group.id } });
+    expect(await tryPlace()).toBe(409);
+    await prisma.family.update({ where: { id: familyId }, data: { isArchived: true } });
+    expect((await cms(fresh.caseKey, { kind: 'open', familyId }, version)).status).toBe(409);
+    const remaining = await signBackIn({ code: 0, invoices: [{ ...previous, total: 20 }, { ...paid, balance: 5 }] });
+    expect(remaining).toEqual([]);
+    expect((await signBackIn())[0].enrolment).toBeUndefined();
+  });
+
 
   it('restores an older payment, partial sibling placements, history and independent scenarios across logins', async () => {
     const [old, fresh] = await paidRows();

@@ -7,6 +7,32 @@ export const scenarios = invoices.map(sample => sample.journey === 'Private plan
   ? { ...sample, sessions: ['Tutor A · Mon & Wed · 4 pm', 'Tutor B · Tue & Thu · 5 pm'] }
   : sample);
 export type PracticeRecord = RecordView & { journey: Invoice['journey'] };
+// Only identifiers and progress go into the encrypted connection. Names,
+// timetables, payment details and contact data are never copied into the draft.
+export type PrivateEnrolment = {
+  version: string; savedAt: string; familyId: string; guardianId: string;
+  programId: string; batch: number;
+  seats: { studentId: string; courseId: string; classId: string | null }[];
+};
+export type CmsCommand =
+  | { kind: 'search'; query: string }
+  | { kind: 'open'; familyId: string }
+  | { kind: 'enrol'; familyId: string; guardianId: string; programId: string; batch: number;
+    confirmed: boolean; seats: { studentId: string; courseId: string }[] }
+  | { kind: 'place'; studentId: string; classId: string | null }
+  | { kind: 'clear' };
+export type CmsRequest = { caseKey: string; version: string | null; command: CmsCommand };
+export type FamilyMatch = { id: string; name: string; guardian: string; ending: string };
+export type GroupChoice = {
+  id: string; name: string; schedule: string; courseId: string; course: string;
+  available: number; template: boolean;
+};
+export type FamilyDetail = FamilyMatch & {
+  guardianId: string; warning: string; students: { id: string; name: string }[];
+  options: { programId: string; program: string; batch: number; groups: GroupChoice[];
+    assigned: string[]; waitlisted: string[] }[];
+};
+export type CmsResult = { matches?: FamilyMatch[]; family?: FamilyDetail; error?: string };
 export type PrivatePayment = {
   id: string;
   number: string;
@@ -17,6 +43,7 @@ export type PrivatePayment = {
   // Rotates on reconnect, removal or a change to the payment details.
   caseKey: string;
   records: PracticeRecord[];
+  enrolment?: PrivateEnrolment;
 };
 
 export function practiceRecord(row: PrivatePayment, sample: Invoice): PracticeRecord {

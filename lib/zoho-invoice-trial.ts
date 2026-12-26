@@ -12,7 +12,7 @@ export class ZohoIssue extends Error {
   constructor(message: string, public expired = false) { super(message); }
 }
 export class ZohoAccessExpired extends ZohoIssue {}
-type PaidRow = Omit<PrivatePayment, 'caseKey' | 'records'>;
+type PaidRow = Omit<PrivatePayment, 'caseKey' | 'records' | 'enrolment'>;
 type Business = {
   organization: string;
   ending: string;
@@ -33,7 +33,7 @@ type Connection = {
 };
 export type Renewal = { clientId: string; clientSecret: string; refreshToken: string; organizationId: string };
 // Never store the live invoice summary, access token or session-specific case key.
-type SavedPractice = Pick<PrivatePayment, 'id' | 'records'> & { fingerprint: string };
+type SavedPractice = Pick<PrivatePayment, 'id' | 'records' | 'enrolment'> & { fingerprint: string };
 export type SavedTrial = { renewal: Renewal; baseline: string[]; started: number; practice?: SavedPractice[] };
 export type PendingTrial = Connection & { view: ConfirmationView; renewal?: Renewal };
 export type Trial = Connection & {
@@ -289,8 +289,8 @@ function fingerprint(row: PaidRow) {
 }
 
 export function savedPractice(rows: PrivatePayment[]): SavedPractice[] {
-  return rows.filter(row => row.records.length).map(row => ({
-    id: row.id, fingerprint: fingerprint(row), records: row.records,
+  return rows.filter(row => row.records.length || row.enrolment).map(row => ({
+    id: row.id, fingerprint: fingerprint(row), records: row.records, enrolment: row.enrolment,
   }));
 }
 
@@ -312,7 +312,8 @@ export async function refreshTrial(trial: Trial, requestedNumber?: string, resto
     if (trial.baseline.has(row.id)) continue;
     const old = previous.get(row.id);
     rows.push(old && fingerprint(old) === fingerprint(row) ? old :
-      { ...row, caseKey: randomUUID(), records: restore ? checkpoint.records : [] });
+      { ...row, caseKey: randomUUID(), records: restore ? checkpoint.records : [],
+        ...(restore && checkpoint.enrolment && { enrolment: checkpoint.enrolment }) });
   }
   const checked = Date.now();
   return {

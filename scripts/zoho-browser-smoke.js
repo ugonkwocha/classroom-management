@@ -3,6 +3,20 @@ const assert = require('node:assert/strict');
 
 module.exports = async function zohoSmoke({ admin, superPage: page, base, call, db }) {
   assert.equal(new URL(base).hostname, '127.0.0.1');
+  const local = new URL(process.env.DATABASE_URL);
+  assert.equal(local.hostname, '127.0.0.1');
+  assert.equal(local.pathname, '/academy_restored');
+  const family = await db.family.create({ data: {
+    displayName: 'Daramola Family',
+    guardians: { create: { firstName: 'Tola', lastName: 'Daramola', isPrimary: true, phoneNormalized: '2348000001204' } },
+    students: { create: ['Femi', 'Kemi'].map(firstName => ({ firstName, lastName: 'Daramola' })) },
+  } });
+  const course = await db.course.create({ data: { name: 'Python 102', programLevels: ['Intermediate'],
+    emailTemplate: { create: { subject: 'Test', body: 'Test' } } } });
+  const program = await db.program.create({ data: { name: 'Weekend Club', type: 'WEEKEND_CLUB', batches: 1,
+    year: 2027, season: (await db.seasonOption.findFirstOrThrow()).code, slots: ['Morning'], startDate: new Date(),
+    classes: { create: { name: 'Python Explorers', courseId: course.id, batch: 1, programLevel: 'Intermediate',
+      capacity: 8, students: [], slot: 'Morning', schedule: 'Saturday 10 am WAT' } } } });
   const counts = () => Promise.all([db.admissionsRehearsal.count(), db.family.count(), db.student.count(),
     db.programEnrollment.count(), db.emailLog.count(), db.class.count()]);
   const before = await counts();
@@ -37,6 +51,7 @@ module.exports = async function zohoSmoke({ admin, superPage: page, base, call, 
   const actions = [];
   require('ts-node').register({ transpileOnly: true, compilerOptions: { module: 'CommonJS', moduleResolution: 'node' } });
   const { editPractice } = require('../lib/zoho-admissions.ts');
+  const { cmsAdmissions } = require('../lib/zoho-cms-admissions.ts');
   const sample = { id: '310', caseKey: 'new-payment', records: [], number: 'TEST-02', payer: 'Demo payer',
     currency: 'CAD', total: 450, paymentDate: '2026-12-01' };
   const old = { ...sample, id: '120', caseKey: 'old-payment', records: [], number: 'TEST-01', currency: 'NGN', total: 60000 };
@@ -61,11 +76,15 @@ module.exports = async function zohoSmoke({ admin, superPage: page, base, call, 
       view = { stage: 'watching', remembered: true, organization: 'Demo Studio Ltd.', ending: '4127', started: now - 5000, expiresAt: now + 3600000,
         checked: now, nextCheck: now + 1000, rows: [] };
     }
-    if (action === 'sync') view = { ...view, rows: [sample], checked: now, nextCheck: now + 60000 };
+    if (action === 'sync') view = { ...view, rows: view.rows.length ? view.rows : [sample], checked: now, nextCheck: now + 60000 };
     if (action === 'practice') editPractice(view.rows, data);
+    if (action === 'cms') {
+      const { result } = await cmsAdmissions(view.rows, data);
+      return route.fulfill({ json: { view, directory: result } });
+    }
     if (action === 'disconnect') view = null;
     if (action === 'lookup' && data.number === old.number) {
-      view.rows = [old, sample];
+      view.rows = [old, ...view.rows.filter(row => row.id !== old.id)];
       return route.fulfill({ json: { view, foundKey: old.caseKey } });
     }
     await route.fulfill({ json: { view } });
@@ -75,7 +94,7 @@ module.exports = async function zohoSmoke({ admin, superPage: page, base, call, 
   const click = name => page.getByRole('button', { name, exact: typeof name === 'string' }).click();
   const leaked = [];
   const check = request => {
-    if (request.url().includes('/admissions/review') || request.url().includes('TEST-') ||
+    if (request.url().includes('/admissions/review') || request.url().includes('TEST-') || request.url().includes('Daramola') ||
         (request.url() !== url && request.postData()?.includes('new-payment'))) leaked.push(request.method());
   };
   page.on('request', check);
@@ -109,6 +128,39 @@ module.exports = async function zohoSmoke({ admin, superPage: page, base, call, 
     await page.getByText('TEST-02').waitFor();
     await capture('zoho-result-mobile');
     await click('Open Admissions');
+    await page.getByLabel('Search CMS families').fill('Daramola');
+    await click('Find family');
+    await click(/Daramola Family/);
+    for (const child of ['Femi Daramola', 'Kemi Daramola']) {
+      await page.getByLabel(child, { exact: true }).check();
+      await page.getByLabel('Course for ' + child).selectOption(course.id);
+    }
+    await page.getByLabel(/I checked the family/).check();
+    await capture('cms-choice-mobile');
+    await click('Enrol privately');
+    await page.getByLabel('Class for Femi Daramola').selectOption({ index: 1 });
+    await page.getByRole('button', { name: 'Place privately' }).first().click();
+    await page.getByText(/Saved privately · 1 of 2 placed/).waitFor();
+    await capture('cms-placement-mobile');
+    needsResume = true;
+    await page.reload();
+    await click('Resume Admissions');
+    await page.getByLabel('Class for Kemi Daramola').selectOption({ index: 1 });
+    await click('Place privately');
+    await page.getByText(/Saved privately · 2 of 2 placed/).waitFor();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.getByText('Preview placement email').first().click();
+    await page.getByText(/Dear Tola Daramola/).first().waitFor();
+    await capture('cms-placed');
+    assert.deepEqual(await counts(), before);
+    assert.deepEqual((await db.class.findFirstOrThrow({ where: { programId: program.id } })).students, []);
+    await click('Clear private enrolment');
+    await click('Keep enrolment');
+    await click('Clear private enrolment');
+    await click('Clear this test');
+    await page.getByLabel('Search CMS families').waitFor();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await click('Sample exercises');
     await click(/New parent/);
     await click('Prepare WhatsApp reply');
     await click('Mark invoice and link as shared');
@@ -122,7 +174,7 @@ module.exports = async function zohoSmoke({ admin, superPage: page, base, call, 
     await page.getByText(/Ife James has a place in Python 101/).waitFor();
     await capture('zoho-placed-mobile');
     await page.reload();
-    await click('Resume Admissions');
+    await click('Resume sample');
     await page.getByText('Placed · Email simulated').waitFor();
     await click('All private invoices');
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -133,6 +185,7 @@ module.exports = async function zohoSmoke({ admin, superPage: page, base, call, 
     await page.getByLabel('Use an earlier paid invoice').fill('TEST-01');
     await click('Find invoice');
     await page.getByText(/TEST-01 · NGN 60,000.00/).waitFor();
+    await click('Sample exercises');
     await capture('zoho-scenarios');
     await click(/Returning parent/);
     await click('Share invoice');
@@ -154,7 +207,7 @@ module.exports = async function zohoSmoke({ admin, superPage: page, base, call, 
         await page.reload();
         await page.getByText(/Returning parent · 1 of 2 placed/).waitFor();
         await capture('zoho-resume');
-        await page.getByRole('button', { name: 'Resume Admissions' }).first().click();
+        await page.getByRole('button', { name: 'Resume sample' }).first().click();
         await page.getByText('Placed · Email simulated').waitFor();
         await page.getByLabel('Class for Tobi Okafor').waitFor();
         await capture('zoho-partial');
@@ -186,7 +239,7 @@ module.exports = async function zohoSmoke({ admin, superPage: page, base, call, 
     await page.reload();
     await page.getByText(/Automatic renewal on/).waitFor();
     await page.getByText(/Private plan · Tutor needed/).waitFor();
-    assert.equal(await page.getByRole('button', { name: 'Resume Admissions' }).count(), 2);
+    assert.equal(await page.getByRole('button', { name: 'Resume sample' }).count(), 2);
     assert.equal(actions.at(-1), 'resume');
     assert.equal(actions.filter(action => action === 'connect').length, 2);
     await click('Disconnect');
@@ -201,10 +254,15 @@ module.exports = async function zohoSmoke({ admin, superPage: page, base, call, 
     assert.deepEqual(leaked, []);
     assert.deepEqual(await counts(), before);
   } finally {
+    await require('../lib/prisma.ts').prisma.$disconnect();
+    await db.program.delete({ where: { id: program.id } });
+    await db.course.delete({ where: { id: course.id } });
+    await db.student.deleteMany({ where: { familyId: family.id } });
+    await db.family.delete({ where: { id: family.id } });
     page.off('request', check);
     await page.unroute(url, fixture);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(base + '/?tab=dashboard');
   }
-  console.log('PASS  Private Zoho auto-check, earlier payment, four placements, private resume between siblings and confirmed disconnect without shared writes');
+  console.log('PASS  Private Zoho CMS family search, courses, placements, resume between siblings, four samples and disconnect without shared writes');
 };

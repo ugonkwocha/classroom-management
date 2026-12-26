@@ -4,19 +4,13 @@ import { sendStoredCertificate } from '@/lib/certificate-service';
 import prisma from '@/lib/prisma';
 import { getActiveSessionUser } from '@/lib/auth';
 import { hasPermission, PERMISSIONS } from '@/lib/permissions';
-import { getBatchEnrollmentAvailability } from '@/lib/program-enrollment-availability';
+import { admissionsBatchOpen as available } from '@/lib/program-enrollment-availability';
 import { ensureClassHasActivePreparationTemplate, MISSING_PREPARATION_TEMPLATE_ERROR } from '@/lib/course-email-template-requirements';
 import { primaryGuardianLegacyData } from '@/lib/family-server';
 
 const fail = (error: string, status = 400) => NextResponse.json({ error }, { status });
 const reply = (data: unknown) => NextResponse.json(data, { headers: { 'Cache-Control': 'no-store' } });
 const names = { firstName: true, lastName: true } as const;
-const available = (program: Omit<Parameters<typeof getBatchEnrollmentAvailability>[0], 'batchSchedules'> &
-  { batchSchedules: { batchNumber: number; startDate: Date; endDate: Date | null }[] }, batch: number) => {
-  const end = program.batchSchedules.find(s => s.batchNumber === batch)?.endDate;
-  return (!end || end.toISOString().slice(0, 10) >= new Date().toISOString().slice(0, 10)) &&
-    getBatchEnrollmentAvailability(program, batch).allowed;
-};
 
 export async function GET(request: Request) {
   const actor = await getActiveSessionUser(request);

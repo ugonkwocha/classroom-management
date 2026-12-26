@@ -6,6 +6,7 @@ import { actionStyle, inputStyle } from '@/components/OperationalWorkspace';
 import { practiceRecord, practiceStep, scenarios, type PracticeEdit, type PrivatePayment } from '@/lib/zoho-admissions';
 import type { Invoice } from '@/lib/admissions-review';
 import InvoiceCase, { paymentAmount } from './InvoiceCase';
+import CmsEnrolment, { type CmsAction } from './CmsEnrolment';
 
 type Journey = Invoice['journey'];
 const choices: Record<Journey, string> = {
@@ -16,7 +17,7 @@ const choices: Record<Journey, string> = {
 };
 const link = 'inline-flex min-h-10 items-center gap-2 font-semibold text-blue-700 hover:underline';
 const muted = 'text-sm leading-relaxed text-slate-600';
-const lastChange = (row: PrivatePayment) => row.records[0]?.history[0]?.time ?? '';
+const lastChange = (row: PrivatePayment) => row.enrolment?.savedAt ?? row.records[0]?.history[0]?.time ?? '';
 const savedAt = (time: string) => new Date(time).toLocaleString('en-GB', {
   day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lagos',
 }) + ' WAT';
@@ -29,14 +30,15 @@ function Payment({ row }: { row: PrivatePayment }) {
   </div>;
 }
 
-export default function PrivateAdmissions({ rows, busy, remembered, lookup, save }: {
+export default function PrivateAdmissions({ rows, busy, remembered, lookup, save, cms }: {
   rows: PrivatePayment[];
   busy: string;
   remembered: boolean;
+  cms: CmsAction;
   lookup: (number: string) => Promise<{ foundKey?: string } | undefined>;
   save: (edit: PracticeEdit) => void;
 }) {
-  const [selection, setSelection] = useState<{ key: string; journey?: Journey }>();
+  const [selection, setSelection] = useState<{ key: string; journey?: Journey; examples: boolean }>();
   const [missing, setMissing] = useState(false);
   const section = useRef<HTMLDivElement>(null);
   const row = rows.find(item => item.caseKey === selection?.key);
@@ -46,8 +48,8 @@ export default function PrivateAdmissions({ rows, busy, remembered, lookup, save
     section.current?.focus({ preventScroll: true });
     section.current?.scrollIntoView({ block: 'start' });
   }, [selection]);
-  function open(invoiceKey: string, choice?: Journey) {
-    setSelection({ key: invoiceKey, journey: choice });
+  function open(invoiceKey: string, choice?: Journey, examples = !!choice) {
+    setSelection({ key: invoiceKey, journey: choice, examples });
     setMissing(false);
   }
   async function find(event: FormEvent<HTMLFormElement>) {
@@ -69,15 +71,20 @@ export default function PrivateAdmissions({ rows, busy, remembered, lookup, save
       </div>
       {ordered.map(item => {
         const latest = item.records[0];
+        const seats = item.enrolment?.seats;
         const scenario = scenarios.find(d => d.journey === latest?.journey);
         return <article key={item.caseKey} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-4">
           <Payment row={item} />
-          {scenario && <div className="text-xs text-slate-600">
+          {seats ? <div className="text-xs text-slate-600">
+            <p className="font-semibold">Private test · {seats.filter(s => s.classId).length} of {seats.length} placed</p>
+            {remembered && <p className="mt-1">Saved {savedAt(lastChange(item))}</p>}
+          </div> : scenario && <div className="text-xs text-slate-600">
+            <button type="button" className={link} onClick={() => open(item.caseKey, latest.journey)}>Resume sample</button>
             <p className="font-semibold">{scenario.journey} · {practiceStep(scenario, latest)}</p>
             {remembered && lastChange(item) && <p className="mt-1">Saved {savedAt(lastChange(item))}</p>}
           </div>}
-          <button className={actionStyle + ' flex items-center gap-2'} onClick={() => open(item.caseKey, latest?.journey)}>
-            {latest ? 'Resume Admissions' : 'Open Admissions'} <FiArrowRight />
+          <button className={actionStyle + ' flex items-center gap-2'} onClick={() => open(item.caseKey)}>
+            {seats ? 'Resume Admissions' : 'Open Admissions'} <FiArrowRight />
           </button>
         </article>;
       })}
@@ -100,11 +107,14 @@ export default function PrivateAdmissions({ rows, busy, remembered, lookup, save
     return <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <button className={link} onClick={() => open('')}><FiArrowLeft /> All private invoices</button>
-        {sample && <button className={link} onClick={() => open(payment.caseKey)}>Change scenario</button>}
+        {!selection.examples ? <button className={link} onClick={() => open(payment.caseKey, undefined, true)}>Sample exercises</button> :
+          <button className={link} onClick={() => open(payment.caseKey)}>Use CMS family</button>}
+        {sample && <button className={link} onClick={() => open(payment.caseKey, undefined, true)}>Change scenario</button>}
       </div>
       <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-4">
         <Payment row={payment} />
       </div>
+      {!selection.examples ? <CmsEnrolment key={payment.caseKey} row={payment} cms={cms} busy={busy} remembered={remembered} /> : <>
       <div className="rounded-xl bg-blue-50 px-4 py-3 text-sm leading-relaxed text-blue-950">
         <p>Only the payment above is real. Families, placements, WhatsApp replies and emails are simulated.</p>
         <p role="status" className="mt-1 font-semibold">{!remembered ? 'Progress lasts for this private session.' :
@@ -126,6 +136,7 @@ export default function PrivateAdmissions({ rows, busy, remembered, lookup, save
       </> : <InvoiceCase key={payment.caseKey + '/' + sample.journey + '/' + current.revision} admin
         invoice={sample} payment={payment} record={current} save={command => save({ caseKey: payment.caseKey,
           journey: sample.journey, revision: current.revision, command })} />}
+      </>}
     </>;
   }
   return <div ref={section} tabIndex={-1} className="scroll-mt-24 outline-none">

@@ -43,11 +43,20 @@ The form clears the client secret and one-time code after submission. Before a r
 
 Zoho documents the [Self Client code exchange](https://www.zoho.com/developer/oauth/self-client/authorization-code-flow.html) and [causes of client errors](https://help.zoho.com/portal/en/kb/accounts/faqs-troubleshooting/faqs/oauth/articles/invalid-client-or-invalid-client-secret).
 
-## Practise Admissions with a real payment
+## Use a staging family and class
 
-Open **Zoho test · Private**. Choose **Open Admissions** on a newly paid invoice. To reuse an invoice paid before this session, enter its complete number under **Use an earlier paid invoice** and choose **Find invoice**. An exact match opens the scenario picker directly. You can reuse one payment for all four exercises.
+1. In **Zoho test · Private**, choose **Open Admissions** on a paid invoice. For an earlier payment, enter the exact number under **Use an earlier paid invoice** and choose **Find invoice**.
+2. Search by family, learner or guardian name, full guardian email, phone or WhatsApp number. Check the primary guardian and phone ending before choosing **View learners**. Payer names and amounts never select a household or number of places automatically.
+3. Select one open Weekend Club or Holiday Camp batch and the learners covered by this invoice. Choose each course, confirm your choices and select **Enrol privately**.
+4. Choose a matching class per learner and select **Place privately**. Use **Preview placement email** to check the details. The preview is illustrative and cannot send email. A missing course template is shown as a warning for the shared workflow.
+5. After **Saved privately**, sign out and return using the same Super-admin account and remembered browser. Choose **Resume Admissions** to finish placing siblings. **Refresh classes** rechecks current availability.
+6. Use **Undo private placement** to move a learner or **Clear private enrolment** to start again on this invoice. Other invoices, saved examples, the shared family record and Zoho stay unchanged.
 
-The green panel shows the real invoice number, payer, currency, amount and available payment date. Choose a fictional family below. The amount and payer name do not determine the programme, number of children or family identity.
+The private test uses existing staging families and learners only. A missing or unverified primary link, archived family, closed batch or unavailable course prevents placement. An existing waitlist entry can be used for a test without claiming or changing it. The preview counts shared roster members and your own test placements once each. It reserves no seats. A learner already assigned or enrolled under another private invoice for this batch cannot be enrolled again.
+
+## Optional sample exercises
+
+Choose **Sample exercises** for fictional scenarios, including the one-to-one timetable. Choose **Use CMS family** to return to the staging directory. The two paths keep separate progress for the same invoice.
 
 | Scenario | Steps to test |
 | --- | --- |
@@ -58,11 +67,11 @@ The green panel shows the real invoice number, payer, currency, amount and avail
 
 Use **Share invoice** to simulate a WhatsApp reply. After placing a child, expand **Preview placement email**. Use **Change scenario** to try another journey. **Restart sample** resets only the selected exercise and retains its history.
 
-### Resume your work
+### Resume a sample
 
 1. With **Automatic renewal on**, confirm a step and wait for **Saved privately**. For example, enrol two siblings and place one. Opening a form or selecting an option without submitting it does not save a step.
 2. Sign out of staging. Return to this tab with the same account and browser profile. Allow the CMS to recheck the payment in Zoho.
-3. Find **Returning parent · 1 of 2 placed**. The most recently saved invoice appears first. Choose **Resume Admissions** and place the second child. **Change scenario** opens any other saved exercises for that payment.
+3. Choose **Resume sample** or reopen **Sample exercises** for the invoice and choose **Returning parent**. Place the second child. **Change scenario** opens any other saved exercises for that payment.
 
 ## Check payment detection
 
@@ -87,6 +96,6 @@ Keep the private tab visible. When the business next receives payment, follow it
 - Each check reads the paid list, including historical invoice summaries. The first scan keeps only paid IDs for comparison. A newly paid invoice or an explicitly selected earlier invoice must have paid status, a positive total and zero balance. If the invoice disappears or its payment details change, the next successful refresh discards the associated practice. The test requests up to ten pages of 200 records per check and stops if it cannot read the full list.
 - Refresh runs every 60 to 150 seconds while the tab is visible. Returning to the screen during the same session checks for newly paid invoices. It does not run a background worker or install a webhook.
 - A temporary connection discards the client secret, grant code and refresh token after setup. It ends after up to an hour, on CMS sign-in expiry or a server restart.
-- Remembering a browser saves an encrypted record of the client credentials, refresh token, approved organisation ID, original comparison IDs and start time in the staging database. Each practised invoice adds its ID, a fingerprint of the payment details and the validated sample scenarios with their most recent 15 events each. The CMS reads actual payer names, invoice numbers, amounts and dates afresh. It keeps those values and access tokens out of the saved record.
+- Remembering a browser saves an encrypted record of the client credentials, refresh token, approved organisation ID, original comparison IDs and start time in the staging database. An invoice with saved work adds its ID and a payment fingerprint. A private enrolment stores the selected family, guardian, learner, programme, batch, course and class identifiers plus the save time and version. Optional sample scenarios retain the most recent 15 events each. Actual names, contact details, invoice numbers, amounts, payment dates and access tokens stay out of the saved record.
 - The browser receives a random Secure, HttpOnly, SameSite=Strict cookie. Decryption also requires the staging application secret and the same account and security version. A successful renewal or progress save extends the 30-day limit. Expired records are unusable and are pruned on access or the next connection.
-- The exercise has no access to real family matching, enrolment, placement, tutor bookings, PDF forwarding, email, WhatsApp or Meta actions. No payments or progress enter the shared staff queue.
+- Directory requests use the same private session and paid invoice checks as saved steps. Search results and current class details are read afresh. No shared enrolments, roster writes, payment allocations, claims, tutor bookings, PDF forwarding, email, WhatsApp or Meta actions occur.

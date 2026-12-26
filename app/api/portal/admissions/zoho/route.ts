@@ -4,7 +4,8 @@ import { AUTH_COOKIE_NAME, getActiveSessionUser } from '@/lib/auth';
 import { reviewEnabled } from '@/lib/admissions-review-environment';
 import { rateLimit } from '@/lib/rate-limit';
 import { ReviewError } from '@/lib/admissions-review';
-import { editPractice } from '@/lib/zoho-admissions';
+import { editPractice, type CmsResult } from '@/lib/zoho-admissions';
+import { cmsAdmissions } from '@/lib/zoho-cms-admissions';
 import { refreshTrial, renewTrial, savedPractice, startTrial, verifyOrganization, ZohoAccessExpired, ZohoIssue, type PendingTrial, type Trial } from '@/lib/zoho-invoice-trial';
 import { browserSecret, forgetTrial, getBrowser, openTrial, readTrialSeal, rememberTrial, setBrowser, TrialConflict, updateTrial } from '@/lib/zoho-trial-store';
 
@@ -68,13 +69,14 @@ async function run(request: NextRequest) {
   const resume = data?.action === 'resume';
   const confirm = data?.action === 'confirm';
   const practice = data?.action === 'practice';
+  const cms = data?.action === 'cms';
   const lookup = data?.action === 'lookup';
-  if (!connect && !resume && !confirm && !practice && !lookup && data?.action !== 'sync') return reply({ error: 'Invalid request.' }, 400);
+  if (!connect && !resume && !confirm && !practice && !cms && !lookup && data?.action !== 'sync') return reply({ error: 'Invalid request.' }, 400);
   if (lookup && (typeof data.number !== 'string' || !data.number.trim() || data.number.length > 100)) {
     return reply({ error: 'Enter the full invoice number.' }, 400);
   }
   const limited = rateLimit(request, { keyPrefix: 'zoho-trial:' + data.action + ':' + actor.userId,
-    limit: practice ? 60 : lookup ? 3 : connect ? 5 : 8, windowMs: 60000 });
+    limit: practice ? 60 : cms ? 45 : lookup ? 3 : connect ? 5 : 8, windowMs: 60000 });
   if (limited) return limited;
   if (slot?.busy || (connect && (slot || saved))) return reply({ error: 'Another tab is connected or checking. Reload this tab.' }, 409);
   if (resume && saved && slot?.device) {
@@ -98,6 +100,7 @@ async function run(request: NextRequest) {
     return reply({ view: null, error: 'The test ended.' }, 410);
   };
   let foundKey: string | undefined;
+  let directory: CmsResult | undefined;
   let issueBrowser: string | undefined;
   const scheduleExpiry = () => {
     clearTimeout(slot.timer);
@@ -152,7 +155,7 @@ async function run(request: NextRequest) {
       if (!('baseline' in slot.trial)) return reply({ error: 'Confirm the business before checking invoices.' }, 409);
       let trial = slot.trial;
       if (lookup && data.started !== trial.view.started) return reply({ error: 'Reload the current private test.' }, 409);
-      if (!practice || trial.view.nextCheck <= Date.now()) {
+      if ((!practice && !cms) || trial.view.nextCheck <= Date.now()) {
         const number = lookup ? data.number.trim() : undefined;
         const due = slot.device && trial.accessExpiresAt <= Date.now() + 90000;
         if (due && !resume) trial = await renew(trial);
@@ -178,20 +181,25 @@ async function run(request: NextRequest) {
         foundKey = result.foundKey;
       }
       if (ended()) return expired();
-      if (practice) {
-        // editPractice replaces the row's records. Publish the new view only
-        // after the encrypted write succeeds, including when restarting a case.
+      if (practice || cms) {
+        // Directory results are limited to this response. Only confirmed edits
+        // replace a row, and only after the private write succeeds.
         const rows = trial.view.rows.map(row => ({ ...row }));
-        editPractice(rows, data);
-        if (stored) {
+        let changed = true;
+        if (cms) {
+          const outcome = await cmsAdmissions(rows, data);
+          directory = outcome.result;
+          changed = outcome.changed;
+        } else editPractice(rows, data);
+        if (changed && stored) {
           stored.practice = savedPractice(rows);
           await persist();
         }
-        trial.view.rows = rows;
+        if (changed) trial.view.rows = rows;
       }
     }
     if (ended()) return expired();
-    const result = reply({ view: slot.trial.view, foundKey });
+    const result = reply({ view: slot.trial.view, foundKey, directory });
     return issueBrowser ? setBrowser(result, actor, issueBrowser) : result;
   } catch (err) {
     if (ended()) return expired();
@@ -200,7 +208,7 @@ async function run(request: NextRequest) {
       return reply({ error: 'Your private test changed. Reload to see the latest saved step.', resumable: true }, 409);
     }
     if (err instanceof ReviewError) return reply({ error: err.message, view: slot.trial.view }, 409);
-    const issue = err instanceof ZohoIssue ? err : new ZohoIssue(practice ?
+    const issue = err instanceof ZohoIssue ? err : new ZohoIssue(practice || cms ?
       'Could not confirm this step was saved. Reload the test before retrying.' : 'Unable to check Zoho. Try again.');
     if (!slot.trial || issue.expired || resume) remove(key, slot);
     else slot.retryAt = Date.now() + 60000;

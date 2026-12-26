@@ -22,6 +22,17 @@ export type BatchEnrollmentAvailability = {
 
 const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000;
 
+// Shared by the staff Admissions desk and the read-only staging exercise.
+export function admissionsBatchOpen(
+  program: Omit<ProgramWithBatchSchedules, 'batchSchedules'> &
+    { batchSchedules: { batchNumber: number; startDate: Date; endDate: Date | null }[] },
+  batch: number
+) {
+  const end = program.batchSchedules.find(s => s.batchNumber === batch)?.endDate;
+  return (!end || end.toISOString().slice(0, 10) >= new Date().toISOString().slice(0, 10)) &&
+    getBatchEnrollmentAvailability(program, batch).allowed;
+}
+
 function startOfUtcDay(value: string | Date) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return null;
