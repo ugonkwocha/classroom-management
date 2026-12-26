@@ -45,6 +45,19 @@ The form clears the client secret and one-time code after submission. Before a r
 
 Zoho documents the [Self Client code exchange](https://www.zoho.com/developer/oauth/self-client/authorization-code-flow.html) and [causes of client errors](https://help.zoho.com/portal/en/kb/accounts/faqs-troubleshooting/faqs/oauth/articles/invalid-client-or-invalid-client-secret).
 
+## Find a paid invoice
+
+| Tab | What appears here |
+| --- | --- |
+| **Needs attention** | New payments, including those awaiting registration. Check a changed or unavailable enrolment here too. |
+| **In progress** | Enrolled learners awaiting a class. If one of two siblings has a place, the invoice stays here. |
+| **Completed** | All linked learners have places. **View details** shows the learners, classes and email status without sending another email. |
+| **All invoices** | Every paid invoice in the private connection, including older placements. Search by invoice number, payer, linked guardian or learner. Filter by programme, batch and inclusive payment dates. |
+
+The **Completed** tab covers 30 days from the last learner’s placement. At 30 days the invoice remains searchable in **All invoices**. This changes visibility only. The private connection and its separate expiry rules still apply. Looking up a payment, viewing details, sending another email or completing a course does not restart the window.
+
+On refresh, the CMS checks the linked enrolments against the current class roster. Returning a learner to the waitlist moves the invoice to **In progress**. Placing the last learner again starts a new window. A failed class email flags the invoice for follow-up in **Email Logs** without changing the placement. Sample exercises never count as placements.
+
 ## Match a payment and enrol
 
 1. Choose **Open Admissions** on a paid invoice in **Zoho test · My invoices**. To test an earlier payment, use the exact number under **Use an earlier paid invoice**.
@@ -58,7 +71,7 @@ Zoho documents the [Self Client code exchange](https://www.zoho.com/developer/oa
 | New family without a submission | Select **+ Create family** and enter the confirmed guardian details, required phone and optional WhatsApp preference. Only record consent that the guardian has given. Add all siblings and choose courses before selecting **Create family and enrol**. |
 | Paid before registering | Keep the invoice open or return later. Select **Refresh matches** after the form is submitted. Use the submission ID if the payer and guardian names differ. |
 
-The CMS checks the first 25 invoices in the list and checks later invoices when opened. It ranks earlier confirmed enrolments for the same Zoho customer in the connected paid list, matching contact details if available, reversed names and similar names. Matches show the reason. Raw customer IDs and contact hints stay in server memory. This comparison uses the currently connected business and its available paid rows. Disconnecting clears the private connection.
+The CMS checks the first 25 unlinked invoices in the list and checks later invoices when opened. It ranks earlier confirmed enrolments for the same Zoho customer in the connected paid list, matching contact details if available, reversed names and similar names. Matches show the reason. Raw customer IDs and contact hints stay in server memory. This comparison uses the currently connected business and its available paid rows. Disconnecting clears the private connection.
 
 Automatic WordPress matching compares up to ten mapped submissions from the latest twenty Fluent Forms entries with the invoice inside the CMS. It never sends the payer name to WordPress. A manual WordPress search sends only the entered search term or ID. Check the WordPress connection and active form mappings if the results are unavailable. Older records can be found by direct search.
 
@@ -68,7 +81,7 @@ WordPress import rechecks the submission and mapping when you confirm. An alread
 
 1. Select a class and check the schedule and recipients. **Place and email** reserves a seat, updates the roster and sends the course’s active class assignment template. Eligible active guardians receive the class details. A learner with an email address receives a student copy. Only CMS data is used in these emails.
 2. Open **Communications → Email Logs** to check delivery. Sent means the provider accepted the email. Check the inbox or delivery status to confirm arrival. A failed send leaves the seat assigned. Check the address and use the existing resend action for the failed recipient.
-3. To finish later, sign out without disconnecting. In the same remembered browser choose **Resume Admissions**. **Refresh status** reads the CMS again, including placements made through **Admissions → Enrollments**. Use Enrollments for subsequent placement changes.
+3. To finish later, sign out without disconnecting. In the same remembered browser choose **In progress → Resume Admissions**. **Refresh status** reads the CMS again, including placements made through **Admissions → Enrollments**. Use Enrollments for subsequent placement changes.
 
 The CMS uses the existing pending enrolment’s price or the active standard price for new enrolments. The shared payment record is labelled as a staging test. No amount, currency conversion, invoice number or payer name from the other business is posted to the shared CMS. Each invoice can cover siblings in one batch. Choose all of them before enrolling. An opaque audit identifier prevents using the same payment again after disconnecting.
 

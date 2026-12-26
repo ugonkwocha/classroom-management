@@ -1,6 +1,7 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import prisma from './prisma';
+import { assignmentEmail } from './zoho-placement';
 import { zohoTrialOrganizationDigest } from './admissions-review-environment';
 import { checkOfficer, placeWaitlisted } from './admissions-placement';
 import { assignmentAddresses, assignmentRecipients, notifyAdmissionsPlacement } from './enrollment-notifications';
@@ -79,7 +80,7 @@ async function batchOptions(tx: Directory, students: {
         for (const e of student.enrollments) {
           if (e.programId !== programId || e.batchNumber !== batch) continue;
           if (e.status === 'ASSIGNED') assigned.add(student.id);
-          else waitlisted.push(student.id);
+          else if (e.status === 'WAITLIST') waitlisted.push(student.id);
         }
       }
       const availableGroups = choices.map(group => {
@@ -103,7 +104,10 @@ async function details(tx: Directory, familyId: string, row: PrivatePayment): Pr
     select: { ...familySelect, guardians: { where: { isActive: true },
       select: { ...familySelect.guardians.select, isPrimary: true, isActive: true, email: true } }, students: { orderBy: { firstName: 'asc' }, select: {
       id: true, firstName: true, lastName: true, email: true,
-      enrollments: { where: { status: { in: ['ASSIGNED', 'WAITLIST'] } },
+      enrollments: { where: { OR: [
+        { status: { in: ['ASSIGNED', 'WAITLIST'] } },
+        { status: 'COMPLETED', classId: { not: null }, id: { in: row.enrolment?.seats.map(s => s.enrollmentId).filter(Boolean) ?? [] } },
+      ] },
         select: { id: true, classId: true, status: true, programId: true, batchNumber: true } },
     } } },
   });
@@ -135,11 +139,7 @@ async function details(tx: Directory, familyId: string, row: PrivatePayment): Pr
         item.recipients = assignmentAddresses(assignmentRecipients({ ...child, family: { isArchived: false, guardians: family.guardians } }));
       } else {
         const entries = logs.filter(log => log.enrollmentId === enrollment.id && log.classId === seat.classId);
-        const latest = entries.filter((e, i) => entries.findIndex(l => l.recipientEmail === e.recipientEmail) === i);
-        item.emailStatus = !latest.length ? 'No email recorded. Check Email Logs before sending.' :
-          latest.some(l => l.status === 'FAILED' || l.status === 'BOUNCED') ? 'Email needs attention. Check Email Logs.' :
-          latest.some(l => l.status === 'QUEUED') ? 'Email queued.' :
-          latest.every(l => l.status === 'DELIVERED') ? 'Class email delivered.' : 'Class email sent.';
+        item.emailStatus = assignmentEmail(entries).email;
       }
     }
   }

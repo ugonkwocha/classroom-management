@@ -374,6 +374,14 @@ export async function PUT(
         }
       }
 
+      // Record the same placement time as Admissions, even if the email later fails.
+      if (shouldSendAssignmentNotification) {
+        await tx.accessEvent.create({ data: {
+          actorId: sessionUser.userId, targetId: updatedEnrollment.id, action: 'place',
+          reason: 'Class assignment in Enrollments', before: { status: currentEnrollment.status },
+          after: { action: 'place', classId: updatedEnrollment.classId },
+        } });
+      }
       return updatedEnrollment;
     });
 

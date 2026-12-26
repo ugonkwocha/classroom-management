@@ -82,15 +82,16 @@ module.exports = async function zohoSmoke({ actorId, admin, superPage: page, bas
     ZEPTOMAIL_FROM_EMAIL: 'sender@example.invalid', ZEPTOMAIL_SEND_MAIL_TOKEN: 'fake' };
   const unregister = require('tsconfig-paths').register({baseUrl: process.cwd(), paths: { '@/*': ['*'] }});
   const { cmsAdmissions } = require('../lib/zoho-cms-admissions.ts');
+  const { invoiceView } = require('../lib/zoho-placement.ts');
   unregister();
   process.env = previousEnv;
   const sample = { id: '310', caseKey: 'new-payment', records: [], number: 'TEST-02', payer: 'Daramola Tola',
-    currency: 'CAD', total: 450, paymentDate: '2026-12-01' };
+    currency: 'CAD', total: 450, paymentDate: new Date(Date.now() - 40 * 86400000).toISOString().slice(0, 10) };
   const old = { ...sample, id: '120', caseKey: 'old-payment', records: [], number: 'TEST-01', currency: 'NGN', total: 60000 };
   const manual = { ...sample, id: '311', caseKey: 'manual', number: 'TEST-03', records: [], payer: 'Ife Ada' };
   let view = null, needsResume = false;
   const fixture = async route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: needsResume ? { view: null, resumable: true } : { view } });
+    if (route.request().method() === 'GET') return route.fulfill({ json: needsResume ? { view: null, resumable: true } : { view: await invoiceView(view) } });
     const data = route.request().postDataJSON();
     const { action, confirmation } = data;
     actions.push(action);
@@ -117,7 +118,7 @@ module.exports = async function zohoSmoke({ actorId, admin, superPage: page, bas
         WORDPRESS_CONFIRMED_REGISTRATIONS_ENDPOINT: '', WORDPRESS_API_USER: '', WORDPRESS_API_PASSWORD: '' };
       try {
         const { result } = await cmsAdmissions(view.rows, data, actorId);
-        return route.fulfill({ json: { view, directory: result } });
+        return route.fulfill({ json: { view: await invoiceView(view), directory: result } });
       } catch (err) {
         console.error(err);
         return route.fulfill({ status: 409, json: { error: err.message, view } });
@@ -126,13 +127,13 @@ module.exports = async function zohoSmoke({ actorId, admin, superPage: page, bas
     if (action === 'disconnect') view = null;
     if (action === 'lookup' && data.number === manual.number) {
       view.rows.unshift(manual);
-      return route.fulfill({ json: { view, foundKey: manual.caseKey } });
+      return route.fulfill({ json: { view: await invoiceView(view), foundKey: manual.caseKey } });
     }
     if (action === 'lookup' && data.number === old.number) {
       view.rows = [old, ...view.rows.filter(row => row.id !== old.id)];
-      return route.fulfill({ json: { view, foundKey: old.caseKey } });
+      return route.fulfill({ json: { view: await invoiceView(view), foundKey: old.caseKey } });
     }
-    await route.fulfill({ json: { view } });
+    await route.fulfill({ json: { view: await invoiceView(view) } });
   };
   const url = base + '/api/' + path;
   await page.route(url, fixture);
@@ -171,6 +172,7 @@ module.exports = async function zohoSmoke({ actorId, admin, superPage: page, bas
     await page.getByText('Watching for payments').waitFor();
     await page.getByText(/Automatic renewal on/).waitFor();
     await page.getByText('TEST-02').waitFor();
+    await page.getByRole('button', { name: /Needs attention 1/, pressed: true }).waitFor();
     await capture('zoho-result-mobile');
     await click('Open Admissions');
     await page.getByText('CMS family · Same name').waitFor();
@@ -197,6 +199,10 @@ module.exports = async function zohoSmoke({ actorId, admin, superPage: page, bas
     await capture('cms-placement-mobile');
     needsResume = true;
     await page.reload();
+    await page.getByText('No payments need attention.').waitFor();
+    await click(/In progress 1/);
+    await page.getByText('In progress · 1 of 2 placed').waitFor();
+    await capture('invoice-tabs-mobile');
     await click('Resume Admissions');
     await page.getByLabel('Class for Kemi Daramola').selectOption({ index: 1 });
     await click('Place and email');
@@ -204,6 +210,13 @@ module.exports = async function zohoSmoke({ actorId, admin, superPage: page, bas
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.getByText('Class email sent.').nth(1).waitFor();
     await capture('cms-placed');
+    await click('Back to Completed');
+    await page.getByRole('button', { name: /Completed 1/, pressed: true }).waitFor();
+    await page.getByText('Completed · 2 of 2 placed').waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Resume Admissions' }).count(), 0);
+    await capture('invoice-completed');
+    await click('View details');
+    await page.getByText('Class email sent.').nth(1).waitFor();
     assert.equal(messages.length, 2);
     assert.deepEqual(messages.map(m => m.subject), ['Class for Femi Daramola', 'Class for Kemi Daramola']);
     for (const message of messages) {
@@ -233,9 +246,10 @@ module.exports = async function zohoSmoke({ actorId, admin, superPage: page, bas
     await page.getByText(/Ife James has a place in Python 101/).waitFor();
     await capture('zoho-placed-mobile');
     await page.reload();
+    await click(/Completed 1/);
     await click('Resume sample');
     await page.getByText('Placed · Email simulated').waitFor();
-    await click('All private invoices');
+    await click('Back to Completed');
     await page.setViewportSize({ width: 1280, height: 900 });
     await capture('zoho-result');
     await page.getByLabel('Use an earlier paid invoice').fill('TEST-0');
@@ -256,7 +270,7 @@ module.exports = async function zohoSmoke({ actorId, admin, superPage: page, bas
     assert.equal(await db.confirmedRegistrationImport.count({ where: { programId: program.id } }), 1);
     after[1]++; after[2]++; after[3]++;
     assert.deepEqual(await counts(), after);
-    await click('All private invoices');
+    await click('Back to In progress');
     await page.getByLabel('Use an earlier paid invoice').fill('TEST-03');
     await click('Find invoice');
     await click('+ Create family');
@@ -274,7 +288,7 @@ module.exports = async function zohoSmoke({ actorId, admin, superPage: page, bas
     after[1]++; after[2]++; after[3]++;
     assert.deepEqual(await counts(), after);
     assert.equal(messages.length, 2);
-    await click('All private invoices');
+    await click('Back to In progress');
     await page.getByLabel('Use an earlier paid invoice').fill('TEST-01');
     await click('Find invoice');
     await click('Sample exercises');
@@ -297,6 +311,7 @@ module.exports = async function zohoSmoke({ actorId, admin, superPage: page, bas
         await page.getByText('Placed · Email simulated').waitFor();
         needsResume = true;
         await page.reload();
+        await click(/In progress 2/);
         await page.getByText(/Returning parent · 1 of 2 placed/).waitFor();
         await capture('zoho-resume');
         await page.getByRole('button', { name: 'Resume sample' }).first().click();
@@ -330,7 +345,32 @@ module.exports = async function zohoSmoke({ actorId, admin, superPage: page, bas
     needsResume = true;
     await page.reload();
     await page.getByText(/Automatic renewal on/).waitFor();
+    // Age only the local test placements. No change to payments or sign-in time.
+    await db.accessEvent.updateMany({ where: { action: 'place', targetId: { in: sample.enrolment.seats.map(s => s.enrollmentId) } },
+      data: { createdAt: new Date(Date.now() - 31 * 86400000) } });
+    needsResume = true;
+    await page.reload();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await click(/Completed 0/);
+    await page.getByText('No invoices completed in the last 30 days.').waitFor();
+    await click(/All invoices 3/);
     await page.getByText(/Private plan · Tutor needed/).waitFor();
+    await page.getByLabel('Search invoices').fill('Kemi');
+    await page.getByRole('combobox', { name: /Programme/ }).selectOption({ index: 1 });
+    await page.getByRole('combobox', { name: /Batch/ }).selectOption('1');
+    await page.getByLabel('Paid from').fill(sample.paymentDate);
+    await page.getByLabel('Paid through').fill(sample.paymentDate);
+    await page.getByText('1 of 3 invoices').waitFor();
+    await capture('invoice-search-mobile');
+    await click('View details');
+    await click('Back to All invoices');
+    await page.getByText('1 of 3 invoices').waitFor();
+    await page.getByLabel('Search invoices').fill('missing');
+    await page.getByText('No invoices match these filters.').waitFor();
+    await click('Clear filters');
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await capture('invoice-search');
+    assert.equal(messages.length, 2);
     assert.equal(await page.getByRole('button', { name: 'Resume sample' }).count(), 2);
     assert.equal(actions.at(-1), 'resume');
     assert.equal(actions.filter(action => action === 'connect').length, 2);
@@ -362,5 +402,5 @@ module.exports = async function zohoSmoke({ actorId, admin, superPage: page, bas
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(base + '/?tab=dashboard');
   }
-  console.log('PASS  Zoho matches, new family, WordPress import, staging waitlist, sibling placements, two class emails to local receiver, resume, four samples and disconnect');
+  console.log('PASS  Zoho four invoice tabs, filters, completed details, matches, new family, WordPress import, staging waitlist, sibling placements, two class emails to local receiver, resume, four samples and disconnect');
 };

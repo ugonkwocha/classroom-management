@@ -8,6 +8,7 @@ import { MISSING_PREPARATION_TEMPLATE_ERROR } from '@/lib/course-email-template-
 import { GuardianPhoneError } from '@/lib/guardian-phone';
 import { ReviewError } from '@/lib/admissions-review';
 import { editPractice, type CmsResult } from '@/lib/zoho-admissions';
+import { invoiceView } from '@/lib/zoho-placement';
 import { cmsAdmissions } from '@/lib/zoho-cms-admissions';
 import { refreshTrial, renewTrial, savedPractice, startTrial, verifyOrganization, ZohoAccessExpired, ZohoIssue, type PendingTrial, type Trial } from '@/lib/zoho-invoice-trial';
 import { browserSecret, forgetTrial, getBrowser, openTrial, readTrialSeal, rememberTrial, setBrowser, TrialConflict, updateTrial } from '@/lib/zoho-trial-store';
@@ -29,6 +30,12 @@ const reply = (data: object, status = 200) => NextResponse.json(data, {
   status, headers: { 'Cache-Control': 'private, no-store', Vary: 'Cookie' },
 });
 
+// A roster read failure must never turn a committed placement into a failed action.
+// Without fresh placement data the queue flags linked payments for review.
+async function present(view: Trial['view'] | PendingTrial['view'] | null) {
+  return invoiceView(view).catch(() => view);
+}
+
 async function run(request: NextRequest) {
   if (!reviewEnabled()) return reply({ error: 'Unavailable' }, 404);
   const actor = await getActiveSessionUser(request);
@@ -48,7 +55,7 @@ async function run(request: NextRequest) {
   }
   if (request.method === 'GET') {
     if (saved && (!slot || (slot.sealHash && slot.sealHash !== digest(sealed)))) return reply({ view: null, resumable: true });
-    return reply({ view: slot?.trial?.view ?? null });
+    return reply({ view: await present(slot?.trial?.view ?? null) });
   }
 
   const origin = request.headers.get('origin');
@@ -83,7 +90,7 @@ async function run(request: NextRequest) {
   if (limited) return limited;
   if (slot?.busy || (connect && (slot || saved))) return reply({ error: 'Another tab is connected or checking. Reload this tab.' }, 409);
   if (resume && saved && slot?.device) {
-    if (slot.sealHash === digest(sealed)) return reply({ view: slot.trial.view });
+    if (slot.sealHash === digest(sealed)) return reply({ view: await present(slot.trial.view) });
     remove(key, slot);
     slot = undefined;
   }
@@ -213,7 +220,7 @@ async function run(request: NextRequest) {
       }
     }
     if (ended()) return expired();
-    const result = reply({ view: slot.trial.view, foundKey, directory });
+    const result = reply({ view: await present(slot.trial.view), foundKey, directory });
     return issueBrowser ? setBrowser(result, actor, issueBrowser) : result;
   } catch (err) {
     if (ended()) return expired();
@@ -222,9 +229,9 @@ async function run(request: NextRequest) {
       return reply({ error: 'Your private test changed. Reload to see the latest saved step.', resumable: true }, 409);
     }
     if (cms && ['P2034', 'P2002'].includes(err?.code)) {
-      return reply({ error: 'Another change was saved. Refresh and check Enrollments before retrying.', view: slot.trial.view }, 409);
+      return reply({ error: 'Another change was saved. Refresh and check Enrollments before retrying.', view: await present(slot.trial.view) }, 409);
     }
-    if (err instanceof ReviewError || err instanceof GuardianPhoneError || err instanceof PlacementError || err?.message === MISSING_PREPARATION_TEMPLATE_ERROR) return reply({ error: err.message, view: slot.trial.view }, 409);
+    if (err instanceof ReviewError || err instanceof GuardianPhoneError || err instanceof PlacementError || err?.message === MISSING_PREPARATION_TEMPLATE_ERROR) return reply({ error: err.message, view: await present(slot.trial.view) }, 409);
     const issue = err instanceof ZohoIssue ? err : new ZohoIssue(practice || cms ?
       'Could not confirm this step was saved. Reload the test before retrying.' : 'Unable to check Zoho. Try again.');
     if (!slot.trial || issue.expired || resume) remove(key, slot);

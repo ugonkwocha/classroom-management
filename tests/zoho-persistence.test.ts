@@ -4,6 +4,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { AUTH_COOKIE_NAME, generateToken } from '@/lib/auth';
 import { sendClassAssignmentEmail } from '@/lib/email';
 import { cmsAdmissions } from '@/lib/zoho-cms-admissions';
+import { invoiceTab } from '@/lib/zoho-queue';
+import { PUT as updateEnrollment } from '@/app/api/enrollments/[id]/route';
 import { GET as admissions } from '@/app/api/portal/admissions/route';
 import { openTrial } from '@/lib/zoho-trial-store';
 import prisma from '@/lib/prisma';
@@ -263,6 +265,48 @@ describe.skipIf(process.env.ZOHO_INTEGRATION_TESTS !== '1')('Remembered private 
     await expect(cmsAdmissions(started.view.rows, { caseKey: old.caseKey, version, command: place }, owner.id, save)).rejects.toThrow('conflict');
     expect(await sharedSnapshot()).toEqual(waitlisted);
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it('follows the final sibling placement, email changes and external reassignments without opening an invoice', async () => {
+    const { enrol, place, group, seats } = await directory();
+    await prisma.class.update({ where: { id: group.id }, data: { capacity: 3 } });
+    const [old] = await paidRows();
+    const start = (await (await cms(old.caseKey, enrol)).json()).view.rows[0];
+    expect(invoiceTab(start, Date.now())).toBe('progress');
+    const first = (await (await cms(old.caseKey, place, start.enrolment.version)).json()).view.rows[0];
+    expect(first.placement.completedAt).toBeUndefined();
+    const [a, b] = first.enrolment.seats.map(s => s.enrollmentId);
+    const second = (await (await cms(old.caseKey, { ...place, studentId: seats[1].studentId }, first.enrolment.version)).json()).view.rows[0];
+    expect(invoiceTab(second, Date.now())).toBe('completed');
+    expect(JSON.stringify(second.placement)).not.toMatch(/@example.invalid|hidden-roster-id|meetLink|234801/);
+    const saved = (await stored()).sealed;
+    const latest = async () => (await status()).view.rows[0];
+    const daysAgo = (days: number) => new Date(Date.now() - days * 86400000);
+    const last = daysAgo(29);
+    await prisma.accessEvent.updateMany({ where: { action: 'place', targetId: a }, data: { createdAt: daysAgo(45) } });
+    await prisma.accessEvent.updateMany({ where: { action: 'place', targetId: b }, data: { createdAt: last } });
+    await prisma.emailLog.updateMany({ where: { enrollmentId: b }, data: { status: 'BOUNCED' } });
+    const current = await latest();
+    expect(current.placement.completedAt).toBe(last.toISOString());
+    expect(current.placement.learners[1].emailIssue).toBe(true);
+    expect(invoiceTab(current, Date.now())).toBe('completed');
+    await prisma.accessEvent.updateMany({ where: { action: 'place', targetId: b }, data: { createdAt: daysAgo(31) } });
+    await prisma.emailLog.updateMany({ where: { enrollmentId: b }, data: { status: 'DELIVERED' } });
+    await prisma.programEnrollment.update({ where: { id: a }, data: { status: 'COMPLETED' } });
+    expect(invoiceTab(await latest(), Date.now())).toBe('all');
+    const change = (data: object) => updateEnrollment(new NextRequest(origin + '/api/enrollments/' + b, {
+      method: 'PUT', headers: request().headers, body: JSON.stringify(data),
+    }), { params: Promise.resolve({ id: b }) });
+    expect((await change({ status: 'WAITLIST', classId: null })).status).toBe(200);
+    expect(invoiceTab(await latest(), Date.now())).toBe('progress');
+    expect(send).toHaveBeenCalledTimes(2);
+    expect((await change({ status: 'ASSIGNED', classId: group.id })).status).toBe(200);
+    expect(invoiceTab(await latest(), Date.now())).toBe('completed');
+    expect((await change({ status: 'ASSIGNED', classId: group.id })).status).toBe(200);
+    expect(await prisma.accessEvent.count({ where: { targetId: b, action: 'place' } })).toBe(2);
+    expect((await stored()).sealed).toBe(saved);
+    expect(invoiceTab((await signBackIn())[0], Date.now())).toBe('completed');
+    expect(send).toHaveBeenCalledTimes(3);
   });
 
   it('keeps earlier simulations inert until staff explicitly enrol, and honours a placement made outside Zoho', async () => {

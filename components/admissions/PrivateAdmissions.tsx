@@ -1,11 +1,13 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { FiArrowLeft, FiArrowRight, FiCheckCircle, FiSearch } from 'react-icons/fi';
+import { FiArrowLeft, FiArrowRight, FiSearch } from 'react-icons/fi';
 import { actionStyle, inputStyle } from '@/components/OperationalWorkspace';
 import { practiceRecord, practiceStep, scenarios, type PracticeEdit, type PrivatePayment, type SuggestionSet } from '@/lib/zoho-admissions';
 import type { Invoice } from '@/lib/admissions-review';
-import InvoiceCase, { paymentAmount } from './InvoiceCase';
+import InvoiceCase from './InvoiceCase';
+import InvoiceQueue, { initialList, Payment, PlacementSummary, savedAt } from './InvoiceQueue';
+import { invoiceTab, invoiceTabs } from '@/lib/zoho-queue';
 import CmsEnrolment, { type CmsAction } from './CmsEnrolment';
 
 type Journey = Invoice['journey'];
@@ -17,27 +19,17 @@ const choices: Record<Journey, string> = {
 };
 const link = 'inline-flex min-h-10 items-center gap-2 font-semibold text-blue-700 hover:underline';
 const muted = 'text-sm leading-relaxed text-slate-600';
-const lastChange = (row: PrivatePayment) => row.enrolment?.savedAt ?? row.records[0]?.history[0]?.time ?? '';
-const savedAt = (time: string) => new Date(time).toLocaleString('en-GB', {
-  day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lagos',
-}) + ' WAT';
 
-function Payment({ row }: { row: PrivatePayment }) {
-  return <div className="min-w-0 flex-1 space-y-1 break-words">
-    <p className="text-base font-bold">{row.number || 'No invoice number'} · {paymentAmount(row)}</p>
-    <p>{row.payer}{row.paymentDate && <span className="text-slate-600"> · {row.paymentDate}</span>}</p>
-    <p className="flex items-center gap-1.5 text-xs font-semibold text-emerald-800"><FiCheckCircle /> Paid in Zoho · Zero balance</p>
-  </div>;
-}
-
-export default function PrivateAdmissions({ rows, busy, remembered, lookup, save, cms }: {
+export default function PrivateAdmissions({ rows, now, busy, remembered, lookup, save, cms }: {
   rows: PrivatePayment[];
+  now: number;
   busy: string;
   remembered: boolean;
   cms: CmsAction;
   lookup: (number: string) => Promise<{ foundKey?: string } | undefined>;
   save: (edit: PracticeEdit) => void;
 }) {
+  const [list, change] = useState(initialList);
   const [selection, setSelection] = useState<{ key: string; journey?: Journey; examples: boolean }>();
   const [missing, setMissing] = useState(false);
   const section = useRef<HTMLDivElement>(null);
@@ -52,7 +44,7 @@ export default function PrivateAdmissions({ rows, busy, remembered, lookup, save
   }
   useEffect(() => {
     if (busy) return;
-    const candidates = row ? [row] : rows.slice(0, 25);
+    const candidates = row ? [row] : rows.filter(r => !r.enrolment).slice(0, 25);
     const keys = candidates.filter(r => !r.enrolment && !requested.current.has(r.caseKey)).map(r => r.caseKey);
     if (!keys.length) return;
     keys.forEach(key => requested.current.add(key));
@@ -80,38 +72,9 @@ export default function PrivateAdmissions({ rows, busy, remembered, lookup, save
     else if (result) setMissing(true);
   }
   function queue() {
-    const ordered = remembered ? [...rows].sort((a, b) => lastChange(b).localeCompare(lastChange(a))) : rows;
     return <>
       {selection?.key && <p role="alert" className="rounded-xl bg-amber-50 p-3 text-amber-950">This payment changed or is no longer fully paid. Its previous practice is closed.</p>}
-      <div>
-        <h3 className="text-lg font-bold">Private paid invoices · {rows.length}</h3>
-        <p className={muted}>{remembered && ordered.some(lastChange) && 'Your most recently saved work appears first. '}New payments appear here automatically while this tab is visible.</p>
-      </div>
-      {ordered.map(item => {
-        const latest = item.records[0];
-        const seats = item.enrolment?.seats;
-        const suggested = suggestions[item.caseKey];
-        const count = suggested && suggested.families.length + suggested.registrations.length;
-        const scenario = scenarios.find(d => d.journey === latest?.journey);
-        return <article key={item.caseKey} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-4">
-          <Payment row={item} />
-          {!seats && suggested && <p className="text-sm font-semibold text-blue-800">
-            {count ? count + (count === 1 ? ' possible match' : ' possible matches') : 'Find or create family'}
-          </p>}
-          {seats ? <div className="text-xs text-slate-600">
-            <p className="font-semibold">{seats[0]?.enrollmentId ? 'Staging' : 'Previous simulation'} · {seats.filter(s => s.classId).length} of {seats.length} placed</p>
-            {remembered && <p className="mt-1">Saved {savedAt(lastChange(item))}</p>}
-          </div> : null}
-          {scenario && <div className="text-xs text-slate-600">
-            <button type="button" className={link} onClick={() => open(item.caseKey, latest.journey)}>Resume sample</button>
-            <p className="font-semibold">{scenario.journey} · {practiceStep(scenario, latest)}</p>
-            {remembered && lastChange(item) && <p className="mt-1">Saved {savedAt(lastChange(item))}</p>}
-          </div>}
-          <button className={actionStyle + ' flex items-center gap-2'} onClick={() => open(item.caseKey)}>
-            {seats ? 'Resume Admissions' : 'Open Admissions'} <FiArrowRight />
-          </button>
-        </article>;
-      })}
+      <InvoiceQueue rows={rows} now={now} list={list} change={change} suggestions={suggestions} open={open} />
       <form onSubmit={find} autoComplete="off" className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-4">
         <label htmlFor="private-invoice-number" className="block font-bold">Use an earlier paid invoice</label>
         <p className={muted}>Enter its exact invoice number to open just that payment from this business.</p>
@@ -126,11 +89,15 @@ export default function PrivateAdmissions({ rows, busy, remembered, lookup, save
     </>;
   }
   function detail(payment: PrivatePayment) {
+    const destination = list.tab === 'all' ? 'all' : invoiceTab(payment, now);
     const current = sample && practiceRecord(payment, sample);
     const saved = current?.history[0]?.time;
     return <>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <button className={link} onClick={() => open('')}><FiArrowLeft /> All private invoices</button>
+        <button className={link} onClick={() => {
+          if (destination !== list.tab) change({ ...initialList, tab: destination });
+          open('');
+        }}><FiArrowLeft /> Back to {invoiceTabs[destination]}</button>
         {!selection.examples ? <button className={link} onClick={() => open(payment.caseKey, undefined, true)}>Sample exercises</button> :
           <button className={link} onClick={() => open(payment.caseKey)}>Use CMS family</button>}
         {sample && <button className={link} onClick={() => open(payment.caseKey, undefined, true)}>Change scenario</button>}
@@ -138,7 +105,8 @@ export default function PrivateAdmissions({ rows, busy, remembered, lookup, save
       <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-4">
         <Payment row={payment} />
       </div>
-      {!selection.examples ? <CmsEnrolment key={payment.caseKey} row={payment} suggestions={suggestions[payment.caseKey]} refresh={() => refresh(payment.caseKey)} cms={cms} busy={busy} remembered={remembered} /> : <>
+      {!selection.examples ? payment.placement?.completedAt ? <PlacementSummary row={payment} /> :
+        <CmsEnrolment key={payment.caseKey} row={payment} suggestions={suggestions[payment.caseKey]} refresh={() => refresh(payment.caseKey)} cms={cms} busy={busy} remembered={remembered} /> : <>
       <div className="rounded-xl bg-blue-50 px-4 py-3 text-sm leading-relaxed text-blue-950">
         <p>Only the payment above is real. Families, placements, WhatsApp replies and emails are simulated.</p>
         <p role="status" className="mt-1 font-semibold">{!remembered ? 'Progress lasts for this private session.' :

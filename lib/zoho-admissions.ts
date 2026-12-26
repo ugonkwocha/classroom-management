@@ -59,6 +59,12 @@ export type FamilyDetail = FamilyMatch & {
 export type CmsResult = {
   suggestions?: Record<string, SuggestionSet>; registrations?: RegistrationMatch[]; intake?: Intake;
   matches?: FamilyMatch[]; family?: FamilyDetail; error?: string };
+// Read from the current roster for this response only. Never part of a saved draft.
+export type InvoicePlacement = {
+  guardian: string; programme: string; batch: number;
+  learners: { name: string; group?: string; course?: string; schedule?: string; email?: string; emailIssue?: boolean }[];
+  completedAt?: string;
+};
 export type PrivatePayment = {
   id: string;
   number: string;
@@ -70,6 +76,7 @@ export type PrivatePayment = {
   caseKey: string;
   records: PracticeRecord[];
   enrolment?: PrivateEnrolment;
+  placement?: InvoicePlacement;
 };
 
 export function practiceRecord(row: PrivatePayment, sample: Invoice): PracticeRecord {

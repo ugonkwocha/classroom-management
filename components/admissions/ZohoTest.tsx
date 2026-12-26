@@ -193,11 +193,11 @@ export default function ZohoTest() {
           <button className={actionStyle + ' inline-flex items-center gap-2'} disabled={!!busy || now < view.checked + 15000}
             onClick={() => run('sync')}><FiRefreshCw /> Check now</button>
         </div>
-        <PrivateAdmissions key={view.started} rows={view.rows} busy={busy} remembered={!!view.remembered} cms={cms}
+        <PrivateAdmissions key={view.started} rows={view.rows} now={now} busy={busy} remembered={!!view.remembered} cms={cms}
           lookup={number => run('lookup', { number, started: view.started })}
           save={edit => { void run('practice', edit); }} />
         <p className={muted}>Zoho supplies the payment status. Disconnecting leaves CMS enrolments and email logs in place. {view.remembered ?
-          'Sign back in here and choose Resume Admissions to continue from your last confirmed step. Disconnect clears saved practice and the connection.' :
+          'To resume an unfinished placement, choose In progress. Disconnect clears this connection and private progress.' :
           'Disconnecting or ending this session clears your practice.'}</p>
       </div>}
   </section>;
