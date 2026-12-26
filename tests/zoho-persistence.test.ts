@@ -392,10 +392,13 @@ describe.skipIf(process.env.ZOHO_INTEGRATION_TESTS !== '1')('Remembered private 
     const [a, b] = await paidRows();
     const guardian = { firstName: 'New', lastName: 'House', phone: '08034567812', phoneCountryCode: 'NG', email: 'new@example.invalid',
       whatsapp: { sameAsPhone: true, number: '', countryCode: 'NG', consentFor: null } };
-    const children = ['One', 'Two'].map(firstName => ({ firstName, lastName: 'House', courseId: group.courseId }));
+    const children = ['One', 'Two'].map((firstName, i) => ({ firstName, lastName: 'House', courseId: group.courseId,
+      dateOfBirth: i === 0 ? '2016-02-29' : '' }));
     const create = { kind: 'intake', guardian, children, confirmed: true, staging: true, programId: group.programId, batch: 1 };
     const before = await sharedSnapshot();
     for (const invalid of [{ confirmed: false }, { guardian: { ...guardian, phone: '' } },
+      ...['2015-02-29', '2999-01-01', '01/12/2016', 123].map(dateOfBirth =>
+        ({ children: [children[0], { ...children[1], dateOfBirth }] })),
       { guardian: { ...guardian, email: 'private' + counter + '@example.invalid' } },
       { children: [children[0], children[0]] }, { children: [children[0], { ...children[1], courseId: 'missing' }] },
       { children: [{ ...children[0], existingStudentId: guardianId }] }]) {
@@ -406,6 +409,9 @@ describe.skipIf(process.env.ZOHO_INTEGRATION_TESTS !== '1')('Remembered private 
     expect(response.status).toBe(200);
     const draft = (await response.json()).view.rows[0].enrolment;
     expect(draft.seats).toHaveLength(2);
+    expect(await prisma.student.findMany({ where: { familyId: draft.familyId }, orderBy: { firstName: 'asc' },
+      select: { dateOfBirth: true } })).toEqual([{ dateOfBirth: new Date('2016-02-29') }, { dateOfBirth: null }]);
+    expect(JSON.stringify(draft)).not.toContain('2016-02-29');
     const primary = await prisma.parentGuardian.findUniqueOrThrow({ where: { id: draft.guardianId }, include: { whatsapp: true } });
     expect(primary).toMatchObject({ phoneNormalized: '2348034567812', whatsapp: { sameAsPhone: true, consentedAt: null } });
     expect((await cms(b.caseKey, create)).status).toBe(409);
@@ -423,7 +429,7 @@ describe.skipIf(process.env.ZOHO_INTEGRATION_TESTS !== '1')('Remembered private 
       formName: 'Camp form', paidTag: 'unused', optionMappings: { create: { sourceOptionText: 'Monday', batchNumber: 1 } } } });
     const registration = { sourceFormId: '912', sourceSubmissionId: '114', parentFirstName: 'Earlier', parentLastName: 'Payer',
       parentEmail: 'parent114@example.invalid', parentPhone: '08081234231', children: [
-        { firstName: 'Child', lastName: 'Payer', courseName: 'Code', sourceOptionText: 'Monday' }],
+        { firstName: 'Child', lastName: 'Payer', courseName: 'Code', sourceOptionText: 'Monday', dateOfBirth: '2014-05-10T00:00:00.000Z' }],
       rawPayload: { hidden: 'do-not-expose' } };
     const source = { formId: '912', submissionId: '114' };
     const payload = { results: [registration] };
@@ -442,12 +448,15 @@ describe.skipIf(process.env.ZOHO_INTEGRATION_TESTS !== '1')('Remembered private 
     expect(review.directory.intake.options).toHaveLength(1);
     expect(JSON.stringify(review)).not.toContain('do-not-expose');
     const { revision, guardian, children } = review.directory.intake.registration;
+    expect(children[0].dateOfBirth).toBe('2014-05-10');
     const cmd = { kind: 'intake', staging: true, confirmed: true, source: { ...source, revision }, guardian,
       children: [{ ...children[0], courseId: group.courseId }], programId: group.programId, batch: 1 };
     returns({ results: [{ ...registration, parentPhone: '08081234232' }] });
     expect((await cms(a.caseKey, cmd)).status).toBe(409);
     returns(payload);
     expect((await cms(a.caseKey, { ...cmd, batch: 2 })).status).toBe(409);
+    returns(payload);
+    expect((await cms(a.caseKey, { ...cmd, children: [{ ...cmd.children[0], dateOfBirth: '2014-05-09' }] })).status).toBe(409);
     expect(await sharedSnapshot()).toEqual(before);
     returns(payload);
     const response = await cms(a.caseKey, cmd);
@@ -457,7 +466,7 @@ describe.skipIf(process.env.ZOHO_INTEGRATION_TESTS !== '1')('Remembered private 
       include: { paymentRecords: true, children: true, activityLogs: true } });
     const enrollmentId = draft.seats[0].enrollmentId;
     expect(imported).toMatchObject({ familyId: draft.familyId, crmSyncStatus: 'SKIPPED', confirmedAmount: 60000,
-      children: [{ enrollmentId, courseId: group.courseId }], paymentRecords: [{ enrollmentId, source: 'FLUENT_FORM_IMPORT',
+      children: [{ enrollmentId, courseId: group.courseId, dateOfBirth: new Date('2014-05-10') }], paymentRecords: [{ enrollmentId, source: 'FLUENT_FORM_IMPORT',
         crmSyncStatus: 'SKIPPED', amountConfirmed: 60000 }], activityLogs: [{ action: 'IMPORT_CREATED' }] });
     expect(JSON.stringify(imported)).not.toMatch(/do-not-expose|OLD-1|NEW-2/);
     returns(payload);
@@ -491,6 +500,7 @@ describe.skipIf(process.env.ZOHO_INTEGRATION_TESTS !== '1')('Remembered private 
       programId: group.programId, batch: 1 };
     const before = await sharedSnapshot();
     for (const change of [{ source: { ...source, familyId: '' } }, { source: { ...source, familyId: 'foreign' } },
+      { children: [{ ...child, dateOfBirth: '2010-01-01' }] },
       { children: [{ ...child, existingStudentId: '' }] }, { children: [{ ...child, existingStudentId: seats[1].studentId }] }]) {
       returns(live);
       expect((await cms(a.caseKey, { ...cmd, ...change })).status).toBe(409);

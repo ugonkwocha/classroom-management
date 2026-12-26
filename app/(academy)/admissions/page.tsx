@@ -6,6 +6,7 @@ import { workspaceRequest, card, inputStyle, actionStyle } from '@/components/Op
 import { WhatsAppFields } from '@/components/WhatsAppFields';
 import { PhoneInput } from '@/components/ui';
 import { whatsappDraft, whatsappPayload } from '@/lib/whatsapp';
+import { latestBirthday } from '@/lib/learner-birthday';
 
 type Person = { firstName: string; lastName: string };
 type Match = { id: string; displayName: string; guardians: (Person & { needsReview?: boolean })[] };
@@ -119,7 +120,11 @@ export default function Admissions() {
           const form = e.currentTarget;
           save('learner', Object.fromEntries(new FormData(form)), 'Learner added.');
         }}>
-          {names()}<button className={actionStyle} disabled={busy}>Save learner</button>
+          {names()}
+          <label className="block">Learner date of birth (optional)
+            <input type="date" name="dateOfBirth" max={latestBirthday()} className={inputStyle + ' min-h-10'} />
+          </label>
+          <button className={actionStyle} disabled={busy}>Save learner</button>
         </form>
       </details>
       {!!detail.family.students.length && <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">

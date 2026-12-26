@@ -609,7 +609,9 @@ export function StudentDetailsView({ student: initialStudent, onClose, onEdit }:
             <>
               <div className="min-w-0">
                 <p className="text-xs text-gray-600 font-semibold">Date of Birth</p>
-                <p className="text-sm text-gray-900">{new Date(student.dateOfBirth).toLocaleDateString()}</p>
+                <p className="text-sm text-gray-900">{new Date(student.dateOfBirth).toLocaleDateString('en-GB', {
+                  day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC',
+                })}</p>
               </div>
               <div className="min-w-0">
                 <p className="text-xs text-gray-600 font-semibold">Age</p>

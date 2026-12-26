@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { PhoneInput } from '@/components/ui';
 import { WhatsAppFields } from '@/components/WhatsAppFields';
 import { whatsappDraft, whatsappPayload } from '@/lib/whatsapp';
+import { latestBirthday } from '@/lib/learner-birthday';
 import { inputStyle, actionStyle } from '@/components/OperationalWorkspace';
 import type { Intake, IntakeCommand, NewGuardian, PersonInput } from '@/lib/zoho-admissions';
 
@@ -37,7 +38,7 @@ export default function InvoiceIntake({ data, submit, cancel }: {
   const [familyId, setFamily] = useState('');
   const family = source?.existing.find(f => f.id === familyId);
   const [confirmed, setConfirmed] = useState(false);
-  const newChild = { ...empty, courseId: '', existingStudentId: '' };
+  const newChild = { ...empty, dateOfBirth: '', courseId: '', existingStudentId: '' };
   const [children, setChildren] = useState<IntakeCommand['children']>(() => source?.children.map(c => ({
     ...c, courseId: courses.has(c.courseId) ? c.courseId : [...courses].find(([, n]) =>
       n.toLowerCase() === c.courseName?.toLowerCase())?.[0] || '',
@@ -49,7 +50,11 @@ export default function InvoiceIntake({ data, submit, cancel }: {
     if (!option || !confirmed) return;
     submit({ kind: 'intake', confirmed: true, staging: true, programId: option.programId, batch: option.batch,
       guardian: { ...guardian, whatsapp: whatsappPayload(whatsapp, guardian) },
-      children: children.map(c => ({ ...c, existingStudentId: c.existingStudentId === 'new' ? undefined : c.existingStudentId })),
+      children: children.map((c, i) => ({
+        ...c,
+        existingStudentId: c.existingStudentId === 'new' ? undefined : c.existingStudentId,
+        dateOfBirth: source?.children[i].dateOfBirth || (family && c.existingStudentId !== 'new') ? undefined : c.dateOfBirth,
+      })),
       ...(source && { source: { formId: source.formId, submissionId: source.submissionId,
         revision: source.revision, familyId: family?.id } }) });
   }
@@ -107,8 +112,14 @@ export default function InvoiceIntake({ data, submit, cancel }: {
                 <option value="new">Add as a new learner</option>
               </select>
             </label>}
-            {(!family || child.existingStudentId === 'new') && <label className="block">{label} email (optional)
-              <input type="email" className={field} value={child.email || ''} onChange={e => change(i, { email: e.target.value })} /></label>}
+            {(!family || child.existingStudentId === 'new') && <div className="grid gap-3 sm:grid-cols-2">
+              <label className="min-w-0">{label} date of birth {source?.children[i].dateOfBirth ? '(from WordPress)' : '(optional)'}
+                <input type="date" className={field + ' min-h-10 read-only:bg-slate-50'} max={latestBirthday()}
+                  value={child.dateOfBirth || ''} readOnly={!!source?.children[i].dateOfBirth}
+                  onChange={e => change(i, { dateOfBirth: e.target.value })} /></label>
+              <label className="min-w-0">{label} email (optional)
+                <input type="email" className={field} value={child.email || ''} onChange={e => change(i, { email: e.target.value })} /></label>
+            </div>}
             {source?.children[i].courseName && <p className={note}>Requested course · {source.children[i].courseName}</p>}
             <label className="block">{label} course
               <select className={field} required disabled={!option} value={child.courseId} onChange={e => change(i, { courseId: e.target.value })}>

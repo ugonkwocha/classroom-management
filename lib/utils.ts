@@ -3,10 +3,11 @@ import type { Class, ProgramLevel, Student } from '@/types';
 export function calculateAge(dateOfBirth: string): number {
   const today = new Date();
   const birthDate = new Date(dateOfBirth);
-  let age = today.getFullYear() - birthDate.getFullYear();
-  const monthDiff = today.getMonth() - birthDate.getMonth();
+  // Read the stored calendar date in UTC, even when the viewer is west of UTC.
+  let age = today.getFullYear() - birthDate.getUTCFullYear();
+  const monthDiff = today.getMonth() - birthDate.getUTCMonth();
 
-  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthDate.getDate())) {
+  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthDate.getUTCDate())) {
     age--;
   }
 

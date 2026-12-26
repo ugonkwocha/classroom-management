@@ -8,6 +8,8 @@ import { ensurePaidFamily, findMatchingFamilies } from '@/lib/paid-registration-
 import { PUT as edit, DELETE as remove } from '@/app/api/families/[id]/route';
 import { POST as merge } from '@/app/api/families/[id]/merge/route';
 import { PUT as move } from '@/app/api/students/[id]/family/route';
+import { PUT as updateStudent } from '@/app/api/students/[id]/route';
+import { POST as admission, GET as familyCase } from '@/app/api/portal/admissions/route';
 import { requireParentGuardian } from '@/lib/access-control';
 import { PUT as saveWhatsApp } from '@/app/api/portal/parent/whatsapp/route';
 import { getParentDashboard } from '@/lib/parent-dashboard';
@@ -48,6 +50,26 @@ describe.skipIf(!enabled)('disposable household database', () => {
     await prisma.family.create({ data: { id: closed, displayName: 'Closed', isArchived: true } });
   });
   afterAll(async () => { await prisma.$disconnect(); });
+
+  it('accepts an optional birthday for a new learner and preserves it on unrelated updates', async () => {
+    state.role = 'CUSTOMER_SUPPORT';
+    const learner = { action: 'learner', familyId: a, firstName: 'Leap', lastName: 'Child' };
+    const add = (body: object) => admission(new NextRequest('http://localhost/test', { method: 'POST', body: JSON.stringify(body) }));
+    expect((await add({ ...learner, dateOfBirth: '2015-02-29' })).status).toBe(400);
+    expect((await add({ ...learner, dateOfBirth: '2016-02-29' })).status).toBe(200);
+    expect((await add({ ...learner, firstName: 'Sibling' })).status).toBe(200);
+    const saved = await prisma.student.findFirstOrThrow({ where: { familyId: a, firstName: 'Leap' } });
+    expect(saved.dateOfBirth).toEqual(new Date('2016-02-29'));
+    const household = await familyCase(new NextRequest('http://localhost/test?family=' + a));
+    expect(household.status).toBe(200);
+    expect(await household.text()).not.toContain('dateOfBirth');
+    state.role = 'ADMIN';
+    const result = await updateStudent(request({ paymentStatus: 'CONFIRMED' }), params(saved.id));
+    expect(result.status).toBe(200);
+    expect((await result.json()).dateOfBirth).toBe('2016-02-29T00:00:00.000Z');
+    const clear = await updateStudent(request({ dateOfBirth: '' }), params(saved.id));
+    expect((await clear.json()).dateOfBirth).toBeNull();
+  });
 
   it('requires a phone on every guardian and rejects invalid changes without writing', async () => {
     const profile = { firstName: 'Demo', lastName: 'Guardian', email };

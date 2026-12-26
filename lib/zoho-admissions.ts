@@ -21,17 +21,18 @@ export type RegistrationMatch = RegistrationRef & {
 };
 export type SuggestionSet = { families: FamilyMatch[]; registrations: RegistrationMatch[]; notice?: string };
 export type PersonInput = { firstName: string; lastName: string; email?: string };
+type LearnerInput = PersonInput & { dateOfBirth?: string };
 export type NewGuardian = PersonInput & { phone: string; phoneCountryCode: string; whatsapp?: unknown };
 export type Intake = {
   options: FamilyDetail['options'];
   registration?: RegistrationRef & {
-    revision: string; guardian: NewGuardian; children: (PersonInput & { courseId?: string; courseName?: string })[];
+    revision: string; guardian: NewGuardian; children: (LearnerInput & { courseId?: string; courseName?: string })[];
     existing: (FamilyMatch & { students: { id: string; name: string }[] })[];
   };
 };
 export type IntakeCommand = {
   kind: 'intake'; confirmed: true; staging: true; programId: string; batch: number;
-  guardian: NewGuardian; children: (PersonInput & { courseId: string; existingStudentId?: string })[];
+  guardian: NewGuardian; children: (LearnerInput & { courseId: string; existingStudentId?: string })[];
   source?: RegistrationRef & { revision: string; familyId?: string };
 };
 export type CmsCommand =

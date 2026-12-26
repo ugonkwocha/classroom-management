@@ -8,6 +8,7 @@ import { Student, CourseHistory, ProgramEnrollment, PriceType } from '@/types';
 import { Input, Button, PhoneInput } from '@/components/ui';
 import { useCourses, useFamilies, usePrograms, usePricing } from '@/lib/hooks';
 import { calculateAge, generateId } from '@/lib/utils';
+import { latestBirthday } from '@/lib/learner-birthday';
 import { formatCurrency } from '@/lib/constants/pricing';
 import { validatePhoneNumber } from '@/lib/constants/countries';
 import { phoneKey } from '@/lib/phone-number';
@@ -52,7 +53,7 @@ export function StudentForm({
     parentRelationship: initialPrimaryGuardian?.relationship || 'PARENT',
     parentEmail: initialData?.parentEmail || '',
     parentPhone: initialData?.parentPhone || '',
-    dateOfBirth: initialData?.dateOfBirth || '',
+    dateOfBirth: initialData?.dateOfBirth?.slice(0, 10) || '',
     isReturningStudent: initialData?.isReturningStudent || false,
   });
 
@@ -296,7 +297,7 @@ export function StudentForm({
       familyId: selectedFamilyId || undefined,
       createFamily: !selectedFamilyId,
       ...(!selectedFamilyId && { parentWhatsApp: whatsappPayload(whatsapp, guardianContact) }),
-      dateOfBirth: formData.dateOfBirth || undefined,
+      dateOfBirth: formData.dateOfBirth,
       isReturningStudent: formData.isReturningStudent,
       courseHistory,
       programEnrollments,
@@ -358,6 +359,8 @@ export function StudentForm({
           <Input
             label="Date of Birth"
             type="date"
+            aria-label="Date of Birth"
+            max={latestBirthday()}
             value={formData.dateOfBirth}
             onChange={(e) => setFormData({ ...formData, dateOfBirth: e.target.value })}
             className="mt-3"

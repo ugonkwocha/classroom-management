@@ -10,6 +10,7 @@ import { notifyAdmissionsPlacement } from '@/lib/enrollment-notifications';
 import { PlacementError, placeWaitlisted } from '@/lib/admissions-placement';
 import { MISSING_PREPARATION_TEMPLATE_ERROR } from '@/lib/course-email-template-requirements';
 import { primaryGuardianLegacyData } from '@/lib/family-server';
+import { validBirthday } from '@/lib/learner-birthday';
 
 const fail = (error: string, status = 400) => NextResponse.json({ error }, { status });
 const reply = (data: unknown) => NextResponse.json(data, { headers: { 'Cache-Control': 'no-store' } });
@@ -79,12 +80,16 @@ export async function POST(request: NextRequest) {
   const action = data?.action;
   if (typeof action !== 'string' || !Object.hasOwn(fields, action)) return fail('Invalid admissions task.');
   const required = ['action', 'familyId', ...fields[action]];
-  if (Object.keys(data).some(key => !required.includes(key)) ||
+  const allowed = action === 'learner' ? [...required, 'dateOfBirth'] : required;
+  if (Object.keys(data).some(key => !allowed.includes(key)) ||
     required.some(key => key === 'batch' ? !Number.isInteger(data.batch) :
       typeof data[key] !== 'string' || !data[key].trim() || data[key].length > (key === 'note' ? 500 : 100))) {
     return fail('Check the fields for this task.');
   }
   const { familyId, enrollmentId, classId, studentId, programId, batch } = data;
+  if (action === 'learner' && data.dateOfBirth != null && data.dateOfBirth !== '' && !validBirthday(data.dateOfBirth)) {
+    return fail('Enter a valid date of birth that is not in the future.');
+  }
   if (action === 'resend') {
     const limited = rateLimit(request, { keyPrefix: 'admissions:certificate:' + actor.userId, limit: 5, windowMs: 60000 });
     if (limited) return limited;
@@ -107,7 +112,8 @@ export async function POST(request: NextRequest) {
         const duplicate = await tx.student.findFirst({ where: { familyId,
           firstName: { equals: firstName, mode: 'insensitive' }, lastName: { equals: lastName, mode: 'insensitive' } } });
         if (duplicate) return fail('Learner already exists. Ask Admin to review duplicates.', 409);
-        const student = await tx.student.create({ data: { familyId, firstName, lastName, ...primaryGuardianLegacyData(guardian) } });
+        const student = await tx.student.create({ data: { familyId, firstName, lastName,
+          dateOfBirth: data.dateOfBirth ? new Date(data.dateOfBirth) : null, ...primaryGuardianLegacyData(guardian) } });
         await tx.accessEvent.create({ data: { actorId: actor.userId, targetId: student.id, action, reason: 'New learner', before: {}, after: { familyId } } });
         return reply({ ok: true });
       }

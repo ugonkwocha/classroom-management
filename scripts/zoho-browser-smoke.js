@@ -23,7 +23,7 @@ module.exports = async function zohoSmoke({ actorId, admin, superPage: page, bas
     paidTag: 'unused', optionMappings: { create: { sourceOptionText: 'Saturday', batchNumber: 1 } } } });
   const registration = { sourceFormId: '823', sourceSubmissionId: '325', parentFirstName: 'Tola', parentLastName: 'Daramola',
     parentEmail: 'tola@example.invalid', parentPhone: '08031234455', children: [{ firstName: 'Wale', lastName: 'Daramola',
-      sourceOptionText: 'Saturday', courseName: 'Python 102' }] };
+      sourceOptionText: 'Saturday', courseName: 'Python 102', dateOfBirth: '2015-03-12' }] };
   const counts = () => Promise.all([db.admissionsRehearsal.count(), db.family.count(), db.student.count(),
     db.programEnrollment.count(), db.emailLog.count(), db.class.count()]);
   const before = await counts();
@@ -264,6 +264,9 @@ module.exports = async function zohoSmoke({ actorId, admin, superPage: page, bas
     await click('Find registration');
     await click(/Review registration/);
     await page.getByLabel(/I verified the guardian/).check();
+    const importedBirthday = page.getByLabel('Learner 1 date of birth (from WordPress)');
+    assert.equal(await importedBirthday.inputValue(), '2015-03-12');
+    assert.equal(await importedBirthday.isEditable(), false);
     await capture('invoice-wordpress');
     await click('Import and enrol');
     await page.getByLabel('Class for Wale Daramola').waitFor();
@@ -280,11 +283,34 @@ module.exports = async function zohoSmoke({ actorId, admin, superPage: page, bas
     await page.locator('input[type=tel]').first().fill('08034567892');
     await page.getByLabel('Learner 1 first name').fill('Ola');
     await page.getByLabel('Learner 1 last name').fill('Ada');
+    const birthday = page.getByLabel('Learner 1 date of birth (optional)');
+    await birthday.fill('2016-02-29');
+    await click('+ Add another learner');
+    const siblingBirthday = page.getByLabel('Learner 2 date of birth (optional)');
+    assert.equal(await siblingBirthday.inputValue(), '');
+    await siblingBirthday.fill('2018-06-09');
+    assert.equal(await birthday.inputValue(), '2016-02-29');
+    await page.getByRole('button', { name: 'Remove', exact: true }).last().click();
     await page.getByLabel('Learner 1 course').selectOption(course.id);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await capture('birthday-mobile');
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.getByLabel(/I verified the guardian/).check();
+    await birthday.fill('2999-01-01');
+    assert.equal(await birthday.evaluate(field => field.validity.rangeOverflow), true);
+    assert.equal(await page.getByLabel(/I verified the guardian/).isChecked(), false);
+    await birthday.fill('2016-02-29');
     await page.getByLabel(/I verified the guardian/).check();
     await capture('invoice-new-family');
+    if (process.env.REVIEW_SCREENSHOTS === '1') {
+      await page.getByRole('heading', { name: 'Learner 1', exact: true }).locator('..').locator('..')
+        .screenshot({ path: 'tmp/admissions-qa/birthday-fields.png', animations: 'disabled' });
+    }
     await click('Create family and enrol');
     await page.getByLabel('Class for Ola Ada').waitFor();
+    const newLearner = await db.student.findFirstOrThrow({ where: { familyId: manual.enrolment.familyId, firstName: 'Ola' } });
+    assert.equal(newLearner.dateOfBirth.toISOString(), '2016-02-29T00:00:00.000Z');
+    assert.doesNotMatch(JSON.stringify(manual.enrolment), /2016-02-29/);
     after[1]++; after[2]++; after[3]++;
     assert.deepEqual(await counts(), after);
     assert.equal(messages.length, 2);
@@ -400,6 +426,11 @@ module.exports = async function zohoSmoke({ actorId, admin, superPage: page, bas
     await page.getByRole('heading', { name: 'Import history' }).waitFor();
     await page.getByRole('table').getByRole('row').nth(1).waitFor();
     await capture('unified-history-mobile');
+    await page.goto(base + '/?tab=students&id=' + newLearner.id);
+    await page.getByText('29 February 2016', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Edit Profile', exact: true }).click();
+    assert.equal(await page.getByLabel('Date of Birth', { exact: true }).inputValue(), '2016-02-29');
+    console.log('PASS  Zoho learner birthdays, siblings, WordPress date, mobile, profile display and edit');
     assert.deepEqual(leaked, []);
     assert.deepEqual(await counts(), after);
     assert.equal(messages.length, 2);

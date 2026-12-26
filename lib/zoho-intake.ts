@@ -5,6 +5,7 @@ import { getSelectedFormOptions, findFluentFormOptionMapping } from './fluent-fo
 import { ensurePaidFamily, ensurePaidStudent } from './paid-registration-utils';
 import { guardianPhoneMatch, phoneVariants, requireGuardianPhone } from './guardian-phone';
 import { check, nameOf } from './zoho-matching';
+import { validBirthday } from './learner-birthday';
 import type { ExternalRegistrationResult } from './wordpress-registrations';
 import type { FamilyDetail, Intake, IntakeCommand, NewGuardian, PersonInput, PrivateEnrolment } from './zoho-admissions';
 
@@ -12,6 +13,18 @@ type Tx = Prisma.TransactionClient;
 type Registration = ExternalRegistrationResult;
 const clean = (text: unknown) => typeof text === 'string' ? text.trim().replace(/\s+/g, ' ') : '';
 const normal = (person: PersonInput) => [clean(person.firstName), clean(person.lastName)].join(' ').toLowerCase();
+
+function registrationBirthday(value?: string | null) {
+  const text = clean(value);
+  if (!text) return undefined;
+  const error = 'Check the learner date of birth in WordPress.';
+  // Keep date-only and timestamp imports on the submitted calendar day.
+  const date = new Date(text);
+  check(Number.isFinite(date.getTime()), error);
+  const day = /^\d{4}-\d{2}-\d{2}(?:$|T| )/.test(text) ? text.slice(0, 10) : date.toISOString().slice(0, 10);
+  check(validBirthday(day), error);
+  return day;
+}
 
 function person(input: PersonInput) {
   const firstName = clean(input?.firstName), lastName = clean(input?.lastName), email = clean(input?.email);
@@ -78,7 +91,8 @@ export async function prepare(tx: Tx, options: FamilyDetail['options'], r?: Regi
   return { options: options.filter(o => o.programId === mapping.programId && allowed.includes(o.batch)),
     registration: { formId: r.sourceFormId, submissionId: r.sourceSubmissionId, revision, guardian,
       children: r.children.map(c => ({ firstName: clean(c.firstName), lastName: clean(c.lastName),
-        email: clean(c.email), courseId: clean(c.courseId), courseName: clean(c.courseName) })),
+        email: clean(c.email), dateOfBirth: registrationBirthday(c.dateOfBirth),
+        courseId: clean(c.courseId), courseName: clean(c.courseName) })),
       existing: await contacts(tx, guardian) } };
 }
 
@@ -114,15 +128,21 @@ export async function createIntake(tx: Tx, cmd: IntakeCommand, actorId: string, 
   for (const [i, input] of cmd.children.entries()) {
     const child = person(input);
     const original = r?.children[i];
-    const date = clean(original?.dateOfBirth);
-    if (date) check(Number.isFinite(Date.parse(date)), 'Check the learner date of birth in WordPress.');
     const id = input.existingStudentId;
+    const registered = registrationBirthday(original?.dateOfBirth);
+    const entered = input.dateOfBirth;
+    if (entered != null && entered !== '') {
+      check(validBirthday(entered), `Check learner ${i + 1}’s date of birth. Enter a valid date that is not in the future.`);
+      check(!registered || entered === registered, 'Check the date of birth against the WordPress registration.');
+      check(!id || entered === registered, 'Update an existing learner’s birthday in their student profile.');
+    }
+    const date = registered || entered;
     check(!names.has(normal(child)), 'Check for a repeated learner before continuing.');
     names.add(normal(child));
     if (id) {
       const linked = students.find(s => s.id === id);
       check(selected && linked && normal(linked) === normal(child) && (!date || !linked.dateOfBirth ||
-        linked.dateOfBirth.toISOString().slice(0, 10) === new Date(date).toISOString().slice(0, 10)),
+        linked.dateOfBirth.toISOString().slice(0, 10) === date),
       'Check the learner name and date of birth against the selected family.');
     } else {
       check(!students.some(s => normal(s) === normal(child)), 'This learner already exists. Select the existing learner.');

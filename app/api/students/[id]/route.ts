@@ -192,7 +192,8 @@ export async function PUT(
           email: data.email,
           phone: data.phone,
           phoneCountryCode: data.phoneCountryCode,
-          dateOfBirth: data.dateOfBirth ? new Date(data.dateOfBirth) : null,
+          // Enrollment and payment updates omit profile fields. Only an explicit clear removes a birthday.
+          ...(data.dateOfBirth !== undefined && { dateOfBirth: data.dateOfBirth ? new Date(data.dateOfBirth) : null }),
           isReturningStudent: data.isReturningStudent,
           familyId: family?.id || currentStudent.familyId,
           ...(primaryGuardian
