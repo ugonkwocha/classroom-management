@@ -3,6 +3,7 @@
 import { useDirectoryFilter } from '@/components/academy/DirectoryState';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
 import type { IconType } from 'react-icons';
@@ -10,6 +11,7 @@ import {
   FiAlertTriangle,
   FiCheckCircle,
   FiClock,
+  FiChevronDown,
   FiCreditCard,
   FiFilter,
   FiLock,
@@ -223,7 +225,7 @@ function getGuardianContact(student: Student) {
   };
 }
 
-export function EnrollmentManagement() {
+export function EnrollmentManagement({ viewMode }: { viewMode: ViewMode }) {
   const router = useRouter();
   const { hasPermission, user } = useAuth();
   const { students, isLoaded: studentsLoaded, updateStudent } = useStudents();
@@ -237,7 +239,10 @@ export function EnrollmentManagement() {
   const [statusFilter, setStatusFilter] = useDirectoryFilter<'ALL' | EnrollmentStatus>('enrollments.statusFilter', 'ALL');
   const [paymentFilter, setPaymentFilter] = useDirectoryFilter<'ALL' | PaymentStatus>('enrollments.paymentFilter', 'ALL');
   const [assignmentFilter, setAssignmentFilter] = useDirectoryFilter<AssignmentFilter>('enrollments.assignmentFilter', 'ALL');
-  const [viewMode, setViewMode] = useDirectoryFilter<ViewMode>('enrollments.viewMode', 'ALL');
+  const [showFilters, setShowFilters] = useState(false);
+  const filterCount = [programFilter, yearFilter, paymentFilter, ...(viewMode === 'ALL' ? [statusFilter, assignmentFilter] : [])]
+    .filter(value => value !== 'ALL').length;
+  const [expanded, setExpanded] = useState<string | null>(null);
   const [waitlistEnrollments, setWaitlistEnrollments] = useState<WaitlistEnrollment[]>([]);
   const [waitlistLoading, setWaitlistLoading] = useState(false);
   const [waitlistError, setWaitlistError] = useState<string | null>(null);
@@ -311,9 +316,13 @@ export function EnrollmentManagement() {
       const program = row.program;
       const teacher = classItem?.teacherId ? teachers.find((item) => item.id === classItem.teacherId) : undefined;
       const course = classItem?.courseId ? courses.find((item) => item.id === classItem.courseId) : undefined;
+      const guardian = getGuardianContact(row.student);
       const studentName = `${row.student.firstName} ${row.student.lastName}`.toLowerCase();
       const haystack = [
         studentName,
+        guardian.name,
+        guardian.email,
+        guardian.phone,
         row.student.email,
         row.student.parentEmail,
         row.student.parentPhone,
@@ -980,121 +989,23 @@ export function EnrollmentManagement() {
         </div>
       )}
 
-      <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
-        <div>
-          <h2 className="text-xl font-bold text-slate-950">Program Enrollment Summary</h2>
-          <p className="mt-1 text-sm text-slate-500">Confirmed Paid Enrollments is the official end-of-program enrollment total.</p>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2 xl:w-[560px]">
-          <label className="text-xs font-bold uppercase tracking-wide text-slate-400">
-            Program
-            <select
-              value={programFilter}
-              onChange={(event) => setProgramFilter(event.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-semibold normal-case text-slate-700 outline-none focus:border-blue-400"
-            >
-              <option value="ALL">All programs</option>
-              {programs.map((program) => (
-                <option key={program.id} value={program.id}>
-                  {program.name} {program.year}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="text-xs font-bold uppercase tracking-wide text-slate-400">
-            Year
-            <select
-              value={yearFilter}
-              onChange={(event) => setYearFilter(event.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-semibold normal-case text-slate-700 outline-none focus:border-blue-400"
-            >
-              <option value="ALL">All years</option>
-              {years.map((year) => (
-                <option key={year} value={year}>
-                  {year}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-      </div>
-
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
-        <MetricCard label="Confirmed Paid Enrollments" value={metrics.confirmedPaidEnrollments} helper="Official student-batch total" icon={FiCreditCard} tone="bg-blue-50 text-blue-600" />
-        <MetricCard label="Unique Paying Students" value={metrics.uniquePayingStudents} helper="Individual children" icon={FiUsers} tone="bg-indigo-50 text-indigo-600" />
-        <MetricCard label="Assigned Seats" value={metrics.assignedSeats} helper="Paid seats placed in classes" icon={FiUserCheck} tone="bg-emerald-50 text-emerald-600" />
-        <MetricCard label="Awaiting Assignment" value={metrics.awaitingAssignment} helper="Paid enrollments needing a class" icon={FiClock} tone="bg-amber-50 text-amber-600" />
-        <MetricCard label="Available Seats" value={metrics.availableSeats} helper="Open active class capacity" icon={FiCheckCircle} tone="bg-sky-50 text-sky-600" />
-      </div>
-
-      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="grid divide-y divide-slate-100 sm:grid-cols-2 sm:divide-x sm:divide-y-0 xl:grid-cols-4">
-          <div className="p-5">
-            <p className="text-xs font-bold uppercase tracking-wide text-slate-400">Confirmed Revenue</p>
-            <p className="mt-2 text-2xl font-bold text-slate-950">{formatCurrency(metrics.confirmedRevenue)}</p>
-            <p className="mt-1 text-xs text-slate-500">From confirmed, non-dropped enrollments</p>
-          </div>
-          <div className="p-5">
-            <p className="text-xs font-bold uppercase tracking-wide text-slate-400">Completed</p>
-            <p className="mt-2 text-2xl font-bold text-emerald-700">{metrics.completed}</p>
-            <p className="mt-1 text-xs text-slate-500">Completed student-batch enrollments</p>
-          </div>
-          <div className="p-5">
-            <p className="text-xs font-bold uppercase tracking-wide text-slate-400">Dropped / Not Completed</p>
-            <p className="mt-2 text-2xl font-bold text-slate-950">{metrics.droppedOrNotCompleted}</p>
-            <p className="mt-1 text-xs text-slate-500">Reported separately from paid enrollment totals</p>
-          </div>
-          <div className="p-5">
-            <p className="text-xs font-bold uppercase tracking-wide text-slate-400">Pending Payment</p>
-            <p className={`mt-2 text-2xl font-bold ${metrics.pendingPayment > 0 ? 'text-amber-700' : 'text-slate-950'}`}>{metrics.pendingPayment}</p>
-            <p className="mt-1 text-xs text-slate-500">Requires payment confirmation</p>
-          </div>
-        </div>
-      </section>
-
-      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="border-b border-slate-100 p-5">
-          <h2 className="text-lg font-bold text-slate-950">Program and Batch Breakdown</h2>
-          <p className="mt-1 text-sm text-slate-500">Confirmed paid enrollments and revenue by batch.</p>
-        </div>
-        {batchSummaries.length > 0 ? (
-          <div className="divide-y divide-slate-100">
-            {batchSummaries.map((summary) => (
-              <div key={summary.key} className="grid gap-4 p-5 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.5fr)_repeat(6,minmax(80px,1fr))] xl:items-center">
-                <div className="min-w-0">
-                  <p className="font-bold text-slate-950">{summary.programName} {summary.year || ''}</p>
-                  <p className="mt-1 text-sm font-semibold text-blue-600">Batch {summary.batchNumber}</p>
-                </div>
-                <div><p className="text-xs font-bold uppercase text-slate-400">Enrollments</p><p className="mt-1 font-bold text-slate-950">{summary.enrollments}</p></div>
-                <div><p className="text-xs font-bold uppercase text-slate-400">Students</p><p className="mt-1 font-bold text-slate-950">{summary.studentIds.size}</p></div>
-                <div><p className="text-xs font-bold uppercase text-slate-400">Assigned</p><p className="mt-1 font-bold text-slate-950">{summary.assigned}</p></div>
-                <div><p className="text-xs font-bold uppercase text-slate-400">Awaiting</p><p className="mt-1 font-bold text-slate-950">{summary.awaiting}</p></div>
-                <div><p className="text-xs font-bold uppercase text-slate-400">Completed</p><p className="mt-1 font-bold text-slate-950">{summary.completed}</p></div>
-                <div><p className="text-xs font-bold uppercase text-slate-400">Revenue</p><p className="mt-1 font-bold text-slate-950">{formatCurrency(summary.revenue)}</p></div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="p-8 text-center text-sm font-medium text-slate-500">No confirmed paid enrollments for this program and year.</div>
-        )}
-      </section>
-
       <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="border-b border-slate-100 p-5">
           <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
             <div>
-              <h2 className="text-lg font-bold text-slate-950">Enrollment Operations</h2>
+              <h2 className="text-lg font-bold text-slate-950">Enrollment register</h2>
               <p className="mt-1 text-sm text-slate-500">
-                View enrollment state, confirm payments, and place students into the right class.
+                Use Manage to review a class. Find students awaiting placement on the waitlist.
               </p>
             </div>
-            <div className="flex flex-col gap-3 sm:flex-row">
-              <div className="flex min-w-0 items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 sm:w-80">
+            <div className="flex flex-wrap gap-2">
+              <div className="flex min-w-0 flex-1 items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 sm:min-w-72">
                 <FiSearch className="h-5 w-5 shrink-0 text-slate-400" />
                 <input
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Search students, classes, guardians..."
+                  aria-label="Search enrollments"
+                  placeholder="Search students, classes, guardians…"
                   className="w-full bg-transparent text-sm font-medium text-slate-900 outline-none placeholder:text-slate-400"
                 />
               </div>
@@ -1103,73 +1014,178 @@ export function EnrollmentManagement() {
                 onClick={clearFilters}
                 className="inline-flex items-center justify-center gap-2 rounded-2xl border border-slate-200 px-4 py-3 text-sm font-bold text-slate-700 transition hover:bg-slate-50"
               >
-                <FiFilter className="h-4 w-4" />
                 Reset
               </button>
             </div>
           </div>
 
-          <div className="mt-4 inline-flex rounded-2xl border border-slate-200 bg-slate-50 p-1">
-            <button
-              type="button"
-              onClick={() => setViewMode('ALL')}
-              className={`rounded-xl px-4 py-2 text-sm font-bold transition ${
+          <div className="mt-4 inline-flex flex-wrap rounded-2xl border border-slate-200 bg-slate-50 p-1">
+            <Link
+              href="/admissions?view=enrollments" aria-current={viewMode === 'ALL' ? 'page' : undefined}
+              className={`rounded-xl px-2 py-2 text-sm font-bold transition sm:px-4 ${
                 viewMode === 'ALL'
                   ? 'bg-blue-600 text-white shadow-sm'
                   : 'text-slate-600 hover:bg-white'
               }`}
             >
-              All Enrollments
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('WAITLIST')}
-              className={`rounded-xl px-4 py-2 text-sm font-bold transition ${
+              All enrollments
+            </Link>
+            <Link
+              href="/admissions?view=waitlist" aria-current={viewMode === 'WAITLIST' ? 'page' : undefined}
+              className={`rounded-xl px-2 py-2 text-sm font-bold transition sm:px-4 ${
                 viewMode === 'WAITLIST'
                   ? 'bg-blue-600 text-white shadow-sm'
                   : 'text-slate-600 hover:bg-white'
               }`}
             >
-              Waitlist Queue
-            </button>
+              Waitlist
+            </Link>
           </div>
 
-          <div className="mt-4 grid gap-3 md:grid-cols-3">
-            <select
-              value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value as 'ALL' | EnrollmentStatus)}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-semibold text-slate-700 outline-none focus:border-blue-400"
-            >
-              <option value="ALL">All statuses</option>
-              {enrollmentStatuses.map((status) => (
-                <option key={status} value={status}>
-                  {formatLabel(status)}
-                </option>
-              ))}
-            </select>
-            <select
-              value={paymentFilter}
-              onChange={(event) => setPaymentFilter(event.target.value as 'ALL' | PaymentStatus)}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-semibold text-slate-700 outline-none focus:border-blue-400"
-            >
-              <option value="ALL">All payments</option>
-              {paymentStatuses.map((status) => (
-                <option key={status} value={status}>
-                  {formatLabel(status)}
-                </option>
-              ))}
-            </select>
-            <select
-              value={assignmentFilter}
-              onChange={(event) => setAssignmentFilter(event.target.value as AssignmentFilter)}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-semibold text-slate-700 outline-none focus:border-blue-400"
-            >
-              <option value="ALL">All assignments</option>
-              <option value="READY">Ready to assign</option>
-              <option value="UNASSIGNED">Unassigned</option>
-              <option value="ASSIGNED">Assigned</option>
-            </select>
+          <button type="button" className="ml-2 inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-blue-700 md:hidden"
+            onClick={() => setShowFilters(value => !value)} aria-controls="enrollment-filters" aria-expanded={showFilters}>
+            <FiFilter aria-hidden /> Filters{filterCount > 0 && ' (' + filterCount + ')'}
+          </button>
+          <div id="enrollment-filters" className={(showFilters ? 'grid ' : 'hidden ') + 'mt-4 gap-3 sm:grid-cols-2 md:grid ' + (viewMode === 'ALL' ? 'xl:grid-cols-5' : 'lg:grid-cols-3')}>
+            <label className="min-w-0 text-xs font-bold uppercase tracking-wide text-slate-600">
+              Program
+              <select
+                value={programFilter}
+                onChange={(event) => setProgramFilter(event.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-semibold normal-case text-slate-700 outline-none focus:border-blue-400"
+              >
+                <option value="ALL">All programs</option>
+                {programs.map((program) => (
+                  <option key={program.id} value={program.id}>
+                    {program.name} {program.year}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="min-w-0 text-xs font-bold uppercase tracking-wide text-slate-600">
+              Year
+              <select
+                value={yearFilter}
+                onChange={(event) => setYearFilter(event.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-semibold normal-case text-slate-700 outline-none focus:border-blue-400"
+              >
+                <option value="ALL">All years</option>
+                {years.map((year) => (
+                  <option key={year} value={year}>
+                    {year}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {viewMode === 'ALL' && <label className="min-w-0 text-xs font-bold uppercase tracking-wide text-slate-600">
+              Status
+              <select
+                value={statusFilter}
+                onChange={(event) => setStatusFilter(event.target.value as 'ALL' | EnrollmentStatus)}
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-semibold text-slate-700 outline-none focus:border-blue-400"
+              >
+                <option value="ALL">All statuses</option>
+                {enrollmentStatuses.map((status) => (
+                  <option key={status} value={status}>
+                    {formatLabel(status)}
+                  </option>
+                ))}
+              </select>
+            </label>}
+            <label className="min-w-0 text-xs font-bold uppercase tracking-wide text-slate-600">
+              Payment
+              <select
+                value={paymentFilter}
+                onChange={(event) => setPaymentFilter(event.target.value as 'ALL' | PaymentStatus)}
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-semibold text-slate-700 outline-none focus:border-blue-400"
+              >
+                <option value="ALL">All payments</option>
+                {paymentStatuses.map((status) => (
+                  <option key={status} value={status}>
+                    {formatLabel(status)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {viewMode === 'ALL' && <label className="min-w-0 text-xs font-bold uppercase tracking-wide text-slate-600">
+              Assignment
+              <select
+                value={assignmentFilter}
+                onChange={(event) => setAssignmentFilter(event.target.value as AssignmentFilter)}
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-semibold text-slate-700 outline-none focus:border-blue-400"
+              >
+                <option value="ALL">All assignments</option>
+                <option value="READY">Ready to assign</option>
+                <option value="UNASSIGNED">Unassigned</option>
+                <option value="ASSIGNED">Assigned</option>
+              </select>
+            </label>}
           </div>
+          <details className="mt-3">
+            <summary className="cursor-pointer py-2 text-sm font-semibold text-blue-700">Program enrollment summary</summary>
+            <p className="mb-3 text-sm text-slate-600">Totals follow the selected program and year only. Confirmed paid enrollments are the official end-of-program total.</p>
+            <div className="space-y-4">
+              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
+                <MetricCard label="Confirmed Paid Enrollments" value={metrics.confirmedPaidEnrollments} helper="Official student-batch total" icon={FiCreditCard} tone="bg-blue-50 text-blue-600" />
+                <MetricCard label="Unique Paying Students" value={metrics.uniquePayingStudents} helper="Individual children" icon={FiUsers} tone="bg-indigo-50 text-indigo-600" />
+                <MetricCard label="Assigned Seats" value={metrics.assignedSeats} helper="Paid seats placed in classes" icon={FiUserCheck} tone="bg-emerald-50 text-emerald-600" />
+                <MetricCard label="Awaiting Assignment" value={metrics.awaitingAssignment} helper="Paid enrollments needing a class" icon={FiClock} tone="bg-amber-50 text-amber-600" />
+                <MetricCard label="Available Seats" value={metrics.availableSeats} helper="Open active class capacity" icon={FiCheckCircle} tone="bg-sky-50 text-sky-600" />
+              </div>
+
+              <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                <div className="grid divide-y divide-slate-100 sm:grid-cols-2 sm:divide-x sm:divide-y-0 xl:grid-cols-4">
+                  <div className="p-5">
+                    <p className="text-xs font-bold uppercase tracking-wide text-slate-400">Confirmed Revenue</p>
+                    <p className="mt-2 text-2xl font-bold text-slate-950">{formatCurrency(metrics.confirmedRevenue)}</p>
+                    <p className="mt-1 text-xs text-slate-500">From confirmed, non-dropped enrollments</p>
+                  </div>
+                  <div className="p-5">
+                    <p className="text-xs font-bold uppercase tracking-wide text-slate-400">Completed</p>
+                    <p className="mt-2 text-2xl font-bold text-emerald-700">{metrics.completed}</p>
+                    <p className="mt-1 text-xs text-slate-500">Completed student-batch enrollments</p>
+                  </div>
+                  <div className="p-5">
+                    <p className="text-xs font-bold uppercase tracking-wide text-slate-400">Dropped / Not Completed</p>
+                    <p className="mt-2 text-2xl font-bold text-slate-950">{metrics.droppedOrNotCompleted}</p>
+                    <p className="mt-1 text-xs text-slate-500">Reported separately from paid enrollment totals</p>
+                  </div>
+                  <div className="p-5">
+                    <p className="text-xs font-bold uppercase tracking-wide text-slate-400">Pending Payment</p>
+                    <p className={`mt-2 text-2xl font-bold ${metrics.pendingPayment > 0 ? 'text-amber-700' : 'text-slate-950'}`}>{metrics.pendingPayment}</p>
+                    <p className="mt-1 text-xs text-slate-500">Requires payment confirmation</p>
+                  </div>
+                </div>
+              </section>
+
+              <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                <div className="border-b border-slate-100 p-5">
+                  <h2 className="text-lg font-bold text-slate-950">Program and Batch Breakdown</h2>
+                  <p className="mt-1 text-sm text-slate-500">Confirmed paid enrollments and revenue by batch.</p>
+                </div>
+                {batchSummaries.length > 0 ? (
+                  <div className="divide-y divide-slate-100">
+                    {batchSummaries.map((summary) => (
+                      <div key={summary.key} className="grid gap-4 p-5 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.5fr)_repeat(6,minmax(80px,1fr))] xl:items-center">
+                        <div className="min-w-0">
+                          <p className="font-bold text-slate-950">{summary.programName} {summary.year || ''}</p>
+                          <p className="mt-1 text-sm font-semibold text-blue-600">Batch {summary.batchNumber}</p>
+                        </div>
+                        <div><p className="text-xs font-bold uppercase text-slate-400">Enrollments</p><p className="mt-1 font-bold text-slate-950">{summary.enrollments}</p></div>
+                        <div><p className="text-xs font-bold uppercase text-slate-400">Students</p><p className="mt-1 font-bold text-slate-950">{summary.studentIds.size}</p></div>
+                        <div><p className="text-xs font-bold uppercase text-slate-400">Assigned</p><p className="mt-1 font-bold text-slate-950">{summary.assigned}</p></div>
+                        <div><p className="text-xs font-bold uppercase text-slate-400">Awaiting</p><p className="mt-1 font-bold text-slate-950">{summary.awaiting}</p></div>
+                        <div><p className="text-xs font-bold uppercase text-slate-400">Completed</p><p className="mt-1 font-bold text-slate-950">{summary.completed}</p></div>
+                        <div><p className="text-xs font-bold uppercase text-slate-400">Revenue</p><p className="mt-1 font-bold text-slate-950">{formatCurrency(summary.revenue)}</p></div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="p-8 text-center text-sm font-medium text-slate-500">No confirmed paid enrollments for this program and year.</div>
+                )}
+              </section>
+            </div>
+          </details>
         </div>
 
         {viewMode === 'WAITLIST' ? (
@@ -1439,94 +1455,45 @@ export function EnrollmentManagement() {
             )}
           </div>
         ) : (
-        <div className="overflow-x-auto">
-          <table className="min-w-[1320px] w-full">
-            <thead>
-              <tr className="border-b border-slate-200 text-left text-xs font-bold uppercase tracking-wide text-slate-400">
-                <th className="px-5 py-4">Student</th>
-                <th className="px-5 py-4">Program</th>
-                <th className="px-5 py-4">Payment</th>
-                <th className="px-5 py-4">Status</th>
-                <th className="px-5 py-4">Class Assignment</th>
-                <th className="px-5 py-4">Operations</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filteredRows.map((row) => {
-                const paymentStatus = normalizePaymentStatus(row.enrollment.paymentStatus);
-                const availableClasses = getAvailableClasses(row);
-                const selectedClassId = selectedClasses[row.enrollment.id] ?? row.enrollment.classId ?? '';
-                const selectedClass = classes.find((classItem) => classItem.id === selectedClassId);
-                const currentClass = row.classItem;
-                const isUpdating = updatingId === row.enrollment.id;
-                const isResending = resendingId === row.enrollment.id;
-                const teacher = currentClass?.teacherId ? teachers.find((item) => item.id === currentClass.teacherId) : undefined;
-                const course = currentClass?.courseId ? courses.find((item) => item.id === currentClass.courseId) : undefined;
-                const classIsFull = selectedClass ? getAssignedCount(selectedClass.id, row.enrollment.id) >= selectedClass.capacity : false;
+          <div className="divide-y divide-slate-100">
+            {filteredRows.map((row) => {
+              const paymentStatus = normalizePaymentStatus(row.enrollment.paymentStatus);
+              const currentClass = row.classItem;
+              const open = expanded === row.enrollment.id;
+              const panelId = 'enrollment-' + row.enrollment.id;
+              // Only build class options and calculate capacity for the open record.
+              const availableClasses = open ? getAvailableClasses(row) : [];
+              const selectedClassId = selectedClasses[row.enrollment.id] ?? row.enrollment.classId ?? '';
+              const selectedClass = open && classes.find(item => item.id === selectedClassId);
+              const isUpdating = updatingId === row.enrollment.id;
+              const isResending = resendingId === row.enrollment.id;
+              const teacher = open && currentClass?.teacherId ? teachers.find(item => item.id === currentClass.teacherId) : undefined;
+              const course = open && currentClass?.courseId ? courses.find(item => item.id === currentClass.courseId) : undefined;
+              const classIsFull = selectedClass && getAssignedCount(selectedClass.id, row.enrollment.id) >= selectedClass.capacity;
 
-                return (
-                  <tr key={row.enrollment.id} className="align-top">
-                    <td className="px-5 py-5">
-                      <div className="flex items-start gap-3">
-                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
-                          <FiUsers className="h-5 w-5" />
-                        </div>
-                        <div className="min-w-0">
-                          <p className="font-bold text-slate-950">
-                            {row.student.firstName} {row.student.lastName}
-                          </p>
-                          <p className="mt-1 text-sm text-slate-500">{row.student.parentEmail || row.student.email || 'No email saved'}</p>
-                          <p className="mt-1 text-xs font-semibold text-slate-400">Enrolled {formatDate(row.enrollment.enrollmentDate)}</p>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-5 py-5">
-                      <div className="max-w-xs">
-                        <p className="font-bold text-slate-950">{row.program?.name || 'Unknown program'}</p>
-                        <p className="mt-1 text-sm text-slate-500">
-                          {row.program?.season ? formatLabel(row.program.season) : 'Season'} {row.program?.year || ''}
-                          {' · '}Batch {row.enrollment.batchNumber}
-                        </p>
-                        <p className="mt-1 text-xs font-semibold text-slate-400">
-                          {formatCurrency(row.enrollment.priceAmount)} · {formatLabel(row.enrollment.priceType || 'FULL_PRICE')}
-                        </p>
-                      </div>
-                    </td>
-                    <td className="px-5 py-5">
-                      <div className="space-y-2">
-                        <Pill className={paymentStyles[paymentStatus]}>{formatLabel(paymentStatus)}</Pill>
-                        <select
-                          value={paymentStatus}
-                          disabled={!canUpdate || isUpdating}
-                          onChange={(event) => handlePaymentChange(row, event.target.value as PaymentStatus)}
-                          className="block w-36 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 outline-none focus:border-blue-400 disabled:bg-slate-50 disabled:text-slate-400"
-                        >
-                          {paymentStatuses.map((status) => (
-                            <option key={status} value={status}>
-                              {formatLabel(status)}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </td>
-                    <td className="px-5 py-5">
-                      <div className="space-y-2">
-                        <Pill className={statusStyles[row.enrollment.status]}>{formatLabel(row.enrollment.status)}</Pill>
-                        <select
-                          value={row.enrollment.status}
-                          disabled={!canUpdate || isUpdating}
-                          onChange={(event) => handleStatusChange(row, event.target.value as EnrollmentStatus)}
-                          className="block w-36 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 outline-none focus:border-blue-400 disabled:bg-slate-50 disabled:text-slate-400"
-                        >
-                          {enrollmentStatuses.map((status) => (
-                            <option key={status} value={status}>
-                              {formatLabel(status)}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </td>
-                    <td className="px-5 py-5">
+              return (
+                <article key={row.enrollment.id} className="text-sm [overflow-wrap:anywhere]">
+                  <button type="button" aria-expanded={open} aria-controls={open ? panelId : undefined}
+                    onClick={() => setExpanded(open ? null : row.enrollment.id)}
+                    className="grid w-full items-center gap-3 px-5 py-4 text-left hover:bg-blue-50/60 focus-visible:outline-blue-600 md:grid-cols-2 xl:grid-cols-[1.2fr_1fr_1fr_1.35fr_auto]">
+                    <span>
+                      <strong className="block text-base">{row.student.firstName} {row.student.lastName}</strong>
+                      <span className="text-slate-600">{getGuardianContact(row.student).email}</span>
+                    </span>
+                    <span>
+                      <strong className="block">{row.program?.name || 'Unknown program'}</strong>
+                      <span className="text-slate-600">{row.program?.season && formatLabel(row.program.season)} {row.program?.year} · Batch {row.enrollment.batchNumber}</span>
+                    </span>
+                    <span className="flex flex-wrap gap-1">
+                      <Pill className={paymentStyles[paymentStatus]}><span className="sr-only">Payment </span>{formatLabel(paymentStatus)}</Pill>
+                      <Pill className={statusStyles[row.enrollment.status]}><span className="sr-only">Status </span>{formatLabel(row.enrollment.status)}</Pill>
+                    </span>
+                    <span className="font-medium text-slate-700">{currentClass?.name || 'No class assigned'}</span>
+                    <span className="flex items-center gap-1 font-bold text-blue-700">{open ? 'Close' : 'Manage'} <FiChevronDown className={open ? 'rotate-180' : ''} /></span>
+                  </button>
+                  {open && <div id={panelId} className="grid gap-5 border-t border-slate-100 bg-slate-50 p-5 lg:grid-cols-[1fr_auto]">
+                    <div className="min-w-0 space-y-3">
+                      <p className="text-slate-600">Enrolled {formatDate(row.enrollment.enrollmentDate)} · {formatCurrency(row.enrollment.priceAmount)} · {formatLabel(row.enrollment.priceType || 'FULL_PRICE')}</p>
                       <div className="space-y-3">
                         <div>
                           <p className="max-w-md font-bold text-slate-950">
@@ -1538,6 +1505,7 @@ export function EnrollmentManagement() {
                         </div>
                         <div className="flex max-w-lg flex-col gap-2 sm:flex-row">
                           <select
+                            aria-label="Class assignment"
                             value={selectedClassId}
                             disabled={!canUpdate || isUpdating}
                             onChange={(event) =>
@@ -1561,7 +1529,7 @@ export function EnrollmentManagement() {
                           <button
                             type="button"
                             onClick={() => handleAssignClass(row)}
-                            disabled={!canUpdate || isUpdating || !selectedClassId || classIsFull}
+                            disabled={!canUpdate || isUpdating || !selectedClassId || classIsFull || paymentStatus !== 'CONFIRMED' || selectedClassId === row.enrollment.classId}
                             className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
                           >
                             <FiSend className="h-4 w-4" />
@@ -1574,9 +1542,43 @@ export function EnrollmentManagement() {
                           </p>
                         )}
                       </div>
-                    </td>
-                    <td className="px-5 py-5">
-                      <div className="flex flex-col gap-2">
+                      {canUpdate && <details>
+                        <summary className="cursor-pointer py-2 font-semibold text-blue-700">Correct payment or enrollment status</summary>
+                        <div className="flex flex-wrap gap-3 py-2">
+                          <label className="space-y-2 text-sm font-semibold text-slate-700">Payment
+                            <select
+                              aria-label="Payment status"
+                              value={paymentStatus}
+                              disabled={!canUpdate || isUpdating}
+                              onChange={(event) => handlePaymentChange(row, event.target.value as PaymentStatus)}
+                              className="block w-36 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 outline-none focus:border-blue-400 disabled:bg-slate-50 disabled:text-slate-400"
+                            >
+                              {paymentStatuses.map((status) => (
+                                <option key={status} value={status}>
+                                  {formatLabel(status)}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="space-y-2 text-sm font-semibold text-slate-700">Enrollment status
+                            <select
+                              aria-label="Enrollment status"
+                              value={row.enrollment.status}
+                              disabled={!canUpdate || isUpdating}
+                              onChange={(event) => handleStatusChange(row, event.target.value as EnrollmentStatus)}
+                              className="block w-36 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 outline-none focus:border-blue-400 disabled:bg-slate-50 disabled:text-slate-400"
+                            >
+                              {enrollmentStatuses.map((status) => (
+                                <option key={status} value={status}>
+                                  {formatLabel(status)}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        </div>
+                      </details>}
+                    </div>
+                    <div className="flex flex-col gap-2">
                         {paymentStatus === 'PENDING' && (
                           <button
                             type="button"
@@ -1607,13 +1609,11 @@ export function EnrollmentManagement() {
                           </button>
                         )}
                       </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                  </div>}
+                </article>
+              );
+            })}
+          </div>
         )}
 
         {viewMode === 'ALL' && filteredRows.length === 0 && (
@@ -1622,7 +1622,7 @@ export function EnrollmentManagement() {
               <FiAlertTriangle className="h-6 w-6" />
             </div>
             <h3 className="text-lg font-bold text-slate-950">No enrollments found</h3>
-            <p className="mt-2 text-sm text-slate-500">Try adjusting your filters or add enrollments from a student profile.</p>
+            <p className="mt-2 text-sm text-slate-500">Try a different search or reset your filters.</p>
           </div>
         )}
       </section>

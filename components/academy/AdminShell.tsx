@@ -6,7 +6,7 @@ import { FiBookOpen, FiCalendar, FiSearch, FiUsers } from 'react-icons/fi';
 import { useAuth } from '@/lib/hooks/useAuth';
 import { OperationalAlerts } from './OperationalAlerts';
 import { fetchWithAuth } from '@/lib/fetch-with-auth';
-import type { Tab, Destination, MenuItem } from '@/lib/academy-navigation';
+import { destinationHref, type Tab, type Destination, type MenuItem } from '@/lib/academy-navigation';
 import { ProfileMenu } from '@/components/AccountNavigation';
 import { Sidebar } from './Sidebar';
 import { useDirectoryFilter } from './DirectoryState';
@@ -114,7 +114,7 @@ export function AdminShell({ current, menu, children }: {
   }, [item.id]);
 
   const handleTabChange = (tab: Tab) => {
-    if (item.id !== tab) router.push('/?tab=' + tab);
+    if (item.id !== tab) router.push(destinationHref(tab));
   };
 
   const handleLogout = () => {

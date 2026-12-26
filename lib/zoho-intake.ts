@@ -48,21 +48,21 @@ async function mapped(tx: Tx, r: Registration) {
   check(!used, 'Already imported. Check Enrollments before recording another payment.');
   const mapping = await tx.fluentFormMapping.findUnique({ where: { formId },
     include: { optionMappings: { where: { isActive: true } } } });
-  check(mapping?.isActive && mapping.optionMappings.length, 'Set up the form and its batch options in Confirmed Registrations first.');
+  check(mapping?.isActive && mapping.optionMappings.length, 'Set up the form and its batch options in Administration → Form Mappings first.');
   check(r.children.length, 'This submission has no learners. Check the registration in WordPress.');
   const options = getSelectedFormOptions(r);
   const batches = new Set(options.map(text => {
     const option = findFluentFormOptionMapping(mapping.optionMappings, text);
-    check(option, 'A WordPress date option has no active batch mapping. Review Confirmed Registrations.');
+    check(option, 'A WordPress date option has no active batch mapping. Review Administration → Form Mappings.');
     return option.batchNumber;
   }));
   if (!options.length) {
     for (const c of r.children) if (c.batchNumber) batches.add(Number(c.batchNumber));
   }
-  check(batches.size <= 1, 'This submission covers multiple batches. Review it in Confirmed Registrations to avoid a partial import.');
+  check(batches.size <= 1, 'This submission covers multiple batches. Review it in Admissions → Find family or registration → WordPress registrations to avoid a partial import.');
   const available = mapping.optionMappings.map(o => o.batchNumber);
   const allowed = batches.size ? available.filter(b => batches.has(b)) : available;
-  check(allowed.length, 'Review the batch mapping in Confirmed Registrations.');
+  check(allowed.length, 'Review the batch mapping in Administration → Form Mappings.');
   const phone = clean(r.parentPhone);
   const country = phone.startsWith('+') ? parsePhoneNumberFromString(phone, { extract: false })?.country : undefined;
   const guardian = { firstName: clean(r.parentFirstName), lastName: clean(r.parentLastName), email: clean(r.parentEmail),

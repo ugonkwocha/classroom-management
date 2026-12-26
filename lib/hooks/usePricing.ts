@@ -5,9 +5,9 @@ import { PriceOption, PriceType } from '@/types';
 import { PRICE_OPTIONS } from '@/lib/constants/pricing';
 import { fetchWithAuth } from '@/lib/fetch-with-auth';
 
-export function usePricing() {
+export function usePricing(enabled = true) {
   const [priceOptions, setPriceOptions] = useState<PriceOption[]>(PRICE_OPTIONS);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(enabled);
   const [error, setError] = useState<string | null>(null);
 
   const fetchPricing = useCallback(async () => {
@@ -51,8 +51,8 @@ export function usePricing() {
   }, []);
 
   useEffect(() => {
-    fetchPricing();
-  }, [fetchPricing]);
+    if (enabled) fetchPricing();
+  }, [enabled, fetchPricing]);
 
   const getPriceByType = (priceType: PriceType): number => {
     const option = priceOptions.find((opt) => opt.type === priceType);

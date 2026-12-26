@@ -69,7 +69,7 @@ async function summaries(results: ExternalRegistrationResult[]) {
       name: [r.parentFirstName, r.parentLastName].filter(Boolean).join(' '), date: String(r.submittedAt || '').slice(0, 10),
       ending: String(r.parentPhone || '').replace(/\D/g, '').slice(-4),
       learners: r.children.map(nameOf), blocked: used ? 'Already imported. Check Enrollments.' :
-        !mapping ? 'Set up this form in Confirmed Registrations first.' : undefined };
+        !mapping ? 'Set up this form in Administration → Form Mappings first.' : undefined };
   });
 }
 
@@ -120,7 +120,7 @@ export async function suggest(rows: PrivatePayment[], keys: string[], hints = ne
   if (forms.length) {
     try { registrations = await wordpress({ recentFormIds: forms.map(f => f.formId) }); }
     catch { notice = 'Recent WordPress submissions could not be checked. Try a direct search.'; }
-  } else notice = 'No active WordPress form mappings. Configure one in Confirmed Registrations before importing.';
+  } else notice = 'No active WordPress form mappings. Configure one in Administration → Form Mappings before importing.';
   const cards = await summaries(registrations);
   const results: Record<string, SuggestionSet> = {};
   for (const { row, payer, hint, previous } of profiles) {

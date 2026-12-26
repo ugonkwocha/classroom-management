@@ -59,18 +59,10 @@ module.exports = async function roleSmoke(browser, db, base, admin) {
     const navigation = page.getByRole('navigation', { name: 'Main navigation' });
     const menu = page.getByRole('button', { name: 'Open navigation' });
     for (const [name, route, heading] of [
-      ['Admissions workspace', '/admissions', 'Find a family'],
+      ['Admissions', '/admissions', page === admin ? 'Find a family' : /Zoho test/],
       ['Group supervision', '/supervision', /^Current group classes/],
     ]) {
       if (width < 1024) await menu.click();
-      if (route === '/admissions') {
-        const admissions = navigation.getByRole('button', { name: 'Admissions', exact: true });
-        if (await admissions.getAttribute('aria-expanded') === 'true') await admissions.click();
-        const previous = page.url();
-        await admissions.locator('svg').last().click();
-        assert.equal(page.url(), previous);
-        assert.equal(await admissions.getAttribute('aria-expanded'), 'true');
-      }
       const link = navigation.getByRole('link', { name, exact: true });
       assert.equal(await link.getAttribute('href'), route);
       await link.click();
@@ -127,14 +119,32 @@ module.exports = async function roleSmoke(browser, db, base, admin) {
   const support = await signIn(worker);
   await support.waitForURL(base + '/admissions');
   await checkRestrictedLinks(support, '/admissions');
+  const forbidden = [];
+  const watch = request => {
+    const path = new URL(request.url()).pathname;
+    if (/^\/api\/(students|families|enrollments|portal\/admissions\/zoho|confirmed-registrations|fluent-form-mappings)/.test(path)) forbidden.push(path);
+  };
+  support.on('request', watch);
+  for (const view of ['wordpress', 'returning', 'history', 'zoho', 'enrollments', 'waitlist']) {
+    await support.goto(base + '/admissions?view=' + view);
+    await support.getByLabel('Family search').waitFor();
+    assert.equal(await support.getByRole('link', { name: 'Import history' }).count(), 0);
+  }
+  support.off('request', watch);
+  assert.deepEqual(forbidden, []);
+  await support.goto(base + '/admissions');
   await support.getByLabel('Family search').fill('Verified demo');
   await support.getByRole('button', { name: 'Search', exact: true }).click();
   await support.getByRole('button', { name: /Verified demo 390/ }).click();
   await support.getByRole('heading', { name: 'Child 1' }).waitFor();
+  const onlyWaitlist = support.getByLabel(/Show only this family/);
+  await onlyWaitlist.check();
+  await onlyWaitlist.uncheck();
+  await support.getByRole('heading', { name: 'Child 1' }).waitFor();
   assert.equal(await support.evaluate(() => document.body.scrollWidth <= innerWidth), true);
   const admissions = 'portal/admissions', supervision = 'portal/supervision';
   await call(support, admissions + '/zoho', 403);
-  assert.equal(await support.getByRole('link', { name: /Zoho test/ }).count(), 0);
+  assert.equal(await support.getByRole('link', { name: /Paid invoices.*Private/ }).count(), 0);
   await call(support, supervision, 403);
   await call(support, 'auth/workspace', 403, { from: 'CUSTOMER_SUPPORT', workspace: 'admin' });
   for (const route of ['users', 'families', 'students', 'classes', 'pricing', 'portal/parent/dashboard', 'portal/tutor/dashboard']) {

@@ -17,9 +17,9 @@ const fetcher = (url: string) =>
       return Array.isArray(data) ? data : [];
     });
 
-export function usePrograms() {
+export function usePrograms(enabled = true) {
   const { data: programs = [], isLoading, error, mutate } = useSWR<Program[]>(
-    '/api/programs',
+    enabled ? '/api/programs' : null,
     fetcher,
     { revalidateOnFocus: false } as SWRConfiguration
   );

@@ -5,11 +5,12 @@ import { WhatsAppFields } from '@/components/WhatsAppFields';
 import { whatsappDraft, whatsappError, whatsappPayload } from '@/lib/whatsapp';
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useSWRConfig } from 'swr';
 import { useRouter } from 'next/navigation';
 import {
   FiCheckCircle,
   FiCreditCard,
-  FiDatabase,
   FiEdit3,
   FiExternalLink,
   FiLink,
@@ -23,7 +24,7 @@ import {
   FiUsers,
   FiX,
 } from 'react-icons/fi';
-import { useCourses, useFamilies, usePricing, usePrograms } from '@/lib/hooks';
+import { useFamilies, usePricing, usePrograms } from '@/lib/hooks';
 import { fetchWithAuth } from '@/lib/fetch-with-auth';
 import { findFluentFormOptionMapping } from '@/lib/fluent-form-option-matching';
 import { allocateConfirmedAmount } from '@/lib/payment-allocation';
@@ -125,7 +126,7 @@ function Pill({ children, className = '' }: { children: React.ReactNode; classNa
 }
 
 function SectionCard({ children }: { children: React.ReactNode }) {
-  return <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">{children}</section>;
+  return <section className="min-w-0 rounded-2xl border border-slate-200 bg-white shadow-sm">{children}</section>;
 }
 
 function getMappedSelectedOptions(registration: ExternalRegistration | null, mapping: FluentFormMapping | null) {
@@ -174,14 +175,17 @@ async function uploadProof(file: File | null, payload: Record<string, string>) {
 }
 
 export function ConfirmedRegistrationsManagement({
+  activeTab,
   canEditPayments = false,
   canManageOverrides = false,
 }: {
+  activeTab: WorkspaceTab;
   canEditPayments?: boolean;
   canManageOverrides?: boolean;
 }) {
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>('import');
+  const { mutate } = useSWRConfig();
+  const [historyLoading, setHistoryLoading] = useState(true);
   const [mappings, setMappings] = useState<FluentFormMapping[]>([]);
   const [imports, setImports] = useState<ConfirmedRegistrationImport[]>([]);
   const [searchResults, setSearchResults] = useState<ExternalRegistration[]>([]);
@@ -204,10 +208,9 @@ export function ConfirmedRegistrationsManagement({
     confirmedAmount: 0,
     paymentProofNote: '',
   });
-  const { programs } = usePrograms();
-  const { courses } = useCourses();
-  const { families, mutate: mutateFamilies } = useFamilies();
-  const { priceOptions } = usePricing();
+  const { programs } = usePrograms(activeTab === 'existing-family' || activeTab === 'mappings');
+  const { families, mutate: mutateFamilies } = useFamilies('', activeTab === 'import');
+  const { priceOptions } = usePricing(activeTab !== 'mappings');
 
   const [mappingForm, setMappingForm] = useState({
     id: '',
@@ -223,12 +226,20 @@ export function ConfirmedRegistrationsManagement({
 
   const loadMappings = useCallback(async () => {
     const response = await fetchWithAuth('/api/fluent-form-mappings');
-    if (response.ok) setMappings(await response.json());
+    if (!response.ok) throw new Error('Could not load form mappings.');
+    setMappings(await response.json());
   }, []);
 
   const loadImports = useCallback(async () => {
-    const response = await fetchWithAuth('/api/confirmed-registrations');
-    if (response.ok) setImports(await response.json());
+    try {
+      const response = await fetchWithAuth('/api/confirmed-registrations');
+      if (!response.ok) throw new Error();
+      setImports(await response.json());
+    } catch {
+      setMessage({ type: 'error', text: 'Could not load import history. Please refresh the page.' });
+    } finally {
+      setHistoryLoading(false);
+    }
   }, []);
 
   const openPaymentEditor = (item: ConfirmedRegistrationImport) => {
@@ -320,9 +331,11 @@ export function ConfirmedRegistrationsManagement({
   };
 
   useEffect(() => {
-    loadMappings();
-    loadImports();
-  }, [loadImports, loadMappings]);
+    if (activeTab === 'import' || activeTab === 'mappings') {
+      loadMappings().catch(() => setMessage({ type: 'error', text: 'Could not load form mappings. Please refresh the page.' }));
+    }
+    if (activeTab === 'history') void loadImports();
+  }, [activeTab, loadImports, loadMappings]);
 
   const importMatches = useMemo(() => selectedRegistration
     ? importFamilyMatches(selectedRegistration.matchingFamilies || [], families, importPhone.number, importPhone.country)
@@ -494,7 +507,7 @@ export function ConfirmedRegistrationsManagement({
       setFamilyImportChoice('create');
       setProofFile(null);
       setImportForm({ priceType: 'FULL_PRICE', confirmedAmount: 0, paymentProofNote: '' });
-      await Promise.all([loadImports(), mutateFamilies()]);
+      await mutateFamilies();
     } catch (error) {
       setMessage({ type: 'error', text: error instanceof Error ? error.message : 'Import failed' });
     } finally {
@@ -540,13 +553,6 @@ export function ConfirmedRegistrationsManagement({
       setIsBusy(false);
     }
   };
-
-  const tabs: Array<{ id: WorkspaceTab; label: string; icon: React.ReactNode }> = [
-    { id: 'import', label: 'Import Paid Registration', icon: <FiDatabase /> },
-    { id: 'existing-family', label: 'Returning Customer Enrollment', icon: <FiUsers /> },
-    { id: 'mappings', label: 'Form Mappings', icon: <FiSettings /> },
-    { id: 'history', label: 'Import History', icon: <FiCreditCard /> },
-  ];
 
   return (
     <div className="space-y-6">
@@ -687,40 +693,8 @@ export function ConfirmedRegistrationsManagement({
         </div>
       )}
 
-      <div className="grid gap-4 md:grid-cols-4">
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <p className="text-sm font-semibold text-slate-500">Paid imports</p>
-          <p className="mt-2 text-3xl font-bold text-slate-950">{imports.length}</p>
-        </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <p className="text-sm font-semibold text-slate-500">CRM failures</p>
-          <p className="mt-2 text-3xl font-bold text-rose-600">{imports.filter((item) => item.crmSyncStatus === 'FAILED').length}</p>
-        </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <p className="text-sm font-semibold text-slate-500">Active mappings</p>
-          <p className="mt-2 text-3xl font-bold text-slate-950">{mappings.filter((item) => item.isActive).length}</p>
-        </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <p className="text-sm font-semibold text-slate-500">Existing families</p>
-          <p className="mt-2 text-3xl font-bold text-slate-950">{families.length}</p>
-        </div>
-      </div>
-
-      <div className="flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
-        {tabs.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setActiveTab(tab.id)}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition ${
-              activeTab === tab.id ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-950'
-            }`}
-          >
-            {tab.icon}
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      {activeTab === 'mappings' && <Link className="inline-flex py-2 text-sm font-semibold text-blue-700 hover:underline"
+        href="/admissions?view=wordpress">← Back to WordPress registrations</Link>}
 
       {activeTab === 'import' && (
         <div className="grid gap-6 xl:grid-cols-[1.05fr_.95fr]">
@@ -947,7 +921,7 @@ export function ConfirmedRegistrationsManagement({
             priceOptions={priceOptions}
             canManageOverrides={canManageOverrides}
             onCompleted={async () => {
-              await Promise.all([loadImports(), mutateFamilies()]);
+              await mutate('/api/families');
             }}
           />
         </SectionCard>
@@ -1127,10 +1101,13 @@ export function ConfirmedRegistrationsManagement({
 
       {activeTab === 'history' && (
         <SectionCard>
-          <Header title="Paid enrollment history" subtitle="Only confirmed paid Fluent Forms imports and returning-customer transactions appear here." icon={<FiCreditCard className="h-5 w-5" />} />
+          <Header title="Import history" subtitle="Paid WordPress imports and returning family payments. Open Enrollments for placement and class changes." icon={<FiCreditCard className="h-5 w-5" />} />
+          <p className="px-5 pt-4 text-sm text-slate-700" role="status">
+            {historyLoading ? 'Loading imports…' : imports.length ? <>{imports.length} {imports.length === 1 ? 'record' : 'records'} · CRM failures {imports.filter(item => item.crmSyncStatus === 'FAILED').length}</> : !message && 'No paid registrations imported yet.'}
+          </p>
           <div className="overflow-x-auto p-5">
-            <table className="min-w-full text-left text-sm">
-              <thead className="text-xs font-bold uppercase tracking-wide text-slate-400">
+            <table className="block w-full text-left text-sm [overflow-wrap:anywhere] xl:table">
+              <thead className="sr-only text-xs font-bold uppercase tracking-wide text-slate-500 xl:not-sr-only">
                 <tr>
                   <th className="px-4 py-3">Parent</th>
                   <th className="px-4 py-3">Program</th>
@@ -1140,19 +1117,19 @@ export function ConfirmedRegistrationsManagement({
                   <th className="px-4 py-3">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="block divide-y divide-slate-200 xl:table-row-group">
                 {imports.map((item) => (
-                  <tr key={item.id}>
-                    <td className="px-4 py-4 font-bold text-slate-950">{item.parentFirstName} {item.parentLastName}<p className="mt-1 font-normal text-slate-500">{item.parentEmail || item.parentPhone}</p><Pill className={item.source === 'RETURNING_CUSTOMER' ? 'mt-2 border-violet-100 bg-violet-50 text-violet-700' : 'mt-2 border-blue-100 bg-blue-50 text-blue-700'}>{item.source === 'RETURNING_CUSTOMER' ? 'Returning customer' : item.source === 'EXISTING_FAMILY' ? 'Existing family' : 'Fluent Forms'}</Pill></td>
-                    <td className="px-4 py-4 text-slate-600">{item.program?.name}</td>
-                    <td className="px-4 py-4 text-slate-600">{item.children?.length || 0}</td>
-                    <td className="px-4 py-4 text-slate-600">{formatCurrency(item.confirmedAmount)}</td>
-                    <td className="px-4 py-4">
+                  <tr key={item.id} className="block space-y-2 py-4 xl:table-row xl:space-y-0">
+                    <td className="block xl:table-cell xl:px-3 xl:py-4 font-bold text-slate-950">{item.parentFirstName} {item.parentLastName}<p className="mt-1 font-normal text-slate-500">{item.parentEmail || item.parentPhone}</p><Pill className={item.source === 'RETURNING_CUSTOMER' ? 'mt-2 border-violet-100 bg-violet-50 text-violet-700' : 'mt-2 border-blue-100 bg-blue-50 text-blue-700'}>{item.source === 'RETURNING_CUSTOMER' ? 'Returning customer' : item.source === 'EXISTING_FAMILY' ? 'Existing family' : 'Fluent Forms'}</Pill></td>
+                    <td className="block xl:table-cell xl:px-3 xl:py-4 text-slate-600"><span className="mr-2 font-semibold xl:hidden">Program</span>{item.program?.name}</td>
+                    <td className="block xl:table-cell xl:px-3 xl:py-4 text-slate-600"><span className="mr-2 font-semibold xl:hidden">Children</span>{item.children?.length || 0}</td>
+                    <td className="block xl:table-cell xl:px-3 xl:py-4 text-slate-600"><span className="mr-2 font-semibold xl:hidden">Amount</span>{formatCurrency(item.confirmedAmount)}</td>
+                    <td className="block xl:table-cell xl:px-3 xl:py-4"><span className="mr-2 font-semibold xl:hidden">CRM</span>
                       <Pill className={statusClass(item.crmSyncStatus)}>{formatLabel(item.crmSyncStatus)}</Pill>
                       {item.crmTag && <p className="mt-2 text-xs text-slate-500">Tag: {item.crmTag}</p>}
                       {item.crmError && <p className="mt-1 max-w-xs text-xs text-slate-500">{item.crmError}</p>}
                     </td>
-                    <td className="px-4 py-4">
+                    <td className="block xl:table-cell xl:px-3 xl:py-4">
                       <div className="flex flex-wrap gap-2">
                       {canEditPayments && item.paymentRecords?.length ? (
                         <button

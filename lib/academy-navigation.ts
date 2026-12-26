@@ -15,11 +15,7 @@ const workspace = <T extends string>(id: T, label: string, permission: Permissio
 // Order, breadcrumbs, bookmarks and visibility share this catalogue. API checks still run on the server.
 const catalogue = [
   { section: 'Daily work', icon: FiGrid, link: tab('dashboard', 'Dashboard', P.VIEW_DASHBOARD) },
-  { section: 'Daily work', icon: FiUserPlus, label: 'Admissions', children: [
-    workspace('admissions', 'Admissions workspace', P.MANAGE_ADMISSIONS),
-    tab('confirmed-registrations', 'Confirmed Registrations', P.READ_CONFIRMED_REGISTRATIONS),
-    tab('enrollments', 'Enrollments', P.READ_ENROLLMENTS),
-  ] },
+  { section: 'Daily work', icon: FiUserPlus, link: workspace('admissions', 'Admissions', P.MANAGE_ADMISSIONS) },
   { section: 'Daily work', icon: FiUsers, label: 'People', children: [
     tab('students', 'Students', P.READ_STUDENTS),
     tab('families', 'Families', P.READ_FAMILIES),
@@ -43,13 +39,20 @@ const catalogue = [
   ] },
   { section: 'Operations', icon: FiSettings, label: 'Administration', children: [
     tab('users', 'Users', P.READ_USERS),
+    tab('form-mappings', 'Form Mappings', P.MANAGE_FORM_MAPPINGS),
     tab('settings', 'Settings', P.MANAGE_COURSE_CERTIFICATE_TEMPLATES),
   ] },
 ];
 
 type Group = (typeof catalogue)[number];
 export type Destination = NonNullable<Group['link']> | NonNullable<Group['children']>[number];
-export type Tab = Exclude<Destination['id'], 'admissions' | 'supervision'>;
+export type Tab = Exclude<Destination['id'], 'admissions' | 'supervision'> | 'enrollments' | 'waitlist' | 'import-history';
+
+export function destinationHref(tab: Tab) {
+  if (tab === 'import-history') return '/admissions?view=history';
+  if (tab === 'enrollments' || tab === 'waitlist') return '/admissions?view=' + tab;
+  return '/?tab=' + tab;
+}
 export type MenuItem = {
   label: string;
   section: string;

@@ -18,17 +18,10 @@ module.exports = async function navigationSmoke(page, base, superAdmin) {
   await page.goto(dashboard);
   await selected('Dashboard');
   await page.waitForLoadState('networkidle');
-  // Staff who click only the chevron must see the workspace in the list.
-  const admissions = toggle('Admissions');
-  await admissions.locator('svg').last().click();
-  assert.equal(page.url(), dashboard);
-  if (process.env.REVIEW_SCREENSHOTS === '1' && !superAdmin) {
-    await nav.screenshot({ path: 'tmp/admissions-qa/dropdown.png', animations: 'disabled' });
-  }
-  assert.equal(await link('Admissions workspace').isVisible(), true, 'Workspace visible after opening the arrow');
-  assert.equal(await link('Admissions').count(), 0);
-  await admissions.click();
-  assert.equal(await link('Admissions workspace').isVisible(), false);
+  assert.equal(await link('Admissions').getAttribute('href'), '/admissions');
+  assert.equal(await toggle('Admissions').count(), 0);
+  assert.equal(await link('Confirmed Registrations').count(), 0);
+  assert.equal(await link('Enrollments').count(), 0);
   const pending = [];
   const observe = request => pending.push(request.method() + ' ' + new URL(request.url()).pathname);
   page.on('request', observe);
@@ -47,11 +40,10 @@ module.exports = async function navigationSmoke(page, base, superAdmin) {
   assert.equal(await page.getByRole('button', { name: 'Update Pricing' }).count(), Number(superAdmin));
   const groups = [
     ['People', ['Students', 'Families', 'Tutors']],
-    ['Admissions', ['Admissions workspace', 'Confirmed Registrations', 'Enrollments']],
     ['Group classes', ['Programs', 'Classes']],
     ['Learning', ['Courses', 'Program Levels']],
     ['Communications', ['Email Templates', 'Email Logs']],
-    ['Administration', ['Users', 'Settings']],
+    ['Administration', ['Users', 'Form Mappings', 'Settings']],
   ];
   if (superAdmin) groups.push(['Finance', ['Pricing']]);
   for (const [group, destinations] of groups) {
@@ -78,7 +70,7 @@ module.exports = async function navigationSmoke(page, base, superAdmin) {
     await page.waitForURL(dashboard);
     await selected('Dashboard');
   }
-  for (const [route, name] of [['/admissions', 'Admissions workspace'], ['/supervision', 'Group supervision']]) {
+  for (const [route, name] of [['/admissions', 'Admissions'], ['/supervision', 'Group supervision']]) {
     await page.goto(base + route);
     await selected(name);
     await link('Dashboard').click();
@@ -86,6 +78,59 @@ module.exports = async function navigationSmoke(page, base, superAdmin) {
   }
   console.log('PASS  ' + (superAdmin ? 'Super-admin' : 'Admin') + ' destinations, permissions, disclosures, direct links and safe fallbacks');
 
+  const openView = async (name, view, heading) => {
+    await page.getByRole('link', { name, exact: true }).click();
+    await page.waitForURL(base + '/admissions?view=' + view);
+    await page.getByRole('heading', { name: heading, exact: true }).waitFor();
+  };
+  await page.goto(base + '/?tab=confirmed-registrations');
+  await page.waitForURL(base + '/admissions?view=wordpress');
+  await selected('Admissions');
+  await page.getByRole('heading', { name: 'Search WordPress registrations' }).waitFor();
+  const shot = async name => {
+    assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth), name + ' fits the screen');
+    if (process.env.REVIEW_SCREENSHOTS === '1' && !superAdmin) {
+      await page.screenshot({ path: 'tmp/admissions-qa/unified-' + name + '.png', animations: 'disabled' });
+    }
+  };
+  await shot('wordpress');
+  await page.getByRole('link', { name: 'Form Mappings', exact: true }).last().click();
+  await selected('Form Mappings');
+  await page.getByRole('link', { name: /Back to WordPress/ }).click();
+  await openView('Returning family payment', 'returning', 'Returning customer enrollment');
+  await openView('Import history', 'history', 'Import history');
+  await openView('Find family or registration', 'families', 'Find a family');
+  await shot('families');
+  await page.goto(base + '/?tab=enrollments');
+  await page.waitForURL(base + '/admissions?view=enrollments');
+  await selected('Admissions');
+  await page.getByLabel('Search enrollments').fill('sample');
+  await openView('Waitlist', 'waitlist', 'Enrollment register');
+  await page.reload();
+  await page.getByLabel('Search enrollments').waitFor();
+  assert.equal(await page.getByLabel('Search enrollments').inputValue(), 'sample');
+  await page.getByRole('button', { name: 'Reset', exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await shot('waitlist-mobile');
+  const filters = page.getByRole('button', { name: 'Filters', exact: true });
+  await filters.click();
+  await page.getByRole('combobox', { name: 'Year', exact: true }).waitFor();
+  await filters.click();
+  await openView('All enrollments', 'enrollments', 'Enrollment register');
+  await openView('Find family or registration', 'families', 'Find a family');
+  await openView('WordPress registrations', 'wordpress', 'Search WordPress registrations');
+  await shot('wordpress-mobile');
+  await openView('Returning family payment', 'returning', 'Returning customer enrollment');
+  await shot('returning-mobile');
+  await openView('Import history', 'history', 'Import history');
+  await shot('history-mobile');
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await link('Admissions').click();
+  await page.waitForURL(base + '/admissions');
+  await page.getByRole('heading', { name: superAdmin ? /Zoho test/ : 'Find a family' }).waitFor();
+  await link('Dashboard').click();
+  await page.waitForURL(dashboard);
+  console.log('PASS  Unified Admissions, legacy routes, mappings, intake, history, mobile and waitlist filter reload');
   if (superAdmin) return;
   await page.goto(base + '/?tab=students&id=demo-child-1');
   await selected('Students');
@@ -116,17 +161,16 @@ module.exports = async function navigationSmoke(page, base, superAdmin) {
   await page.getByRole('heading', { name: 'Verified demo 390', exact: true }).waitFor();
   await page.goBack();
   await filtered();
-  await toggle('Admissions').click();
-  await link('Admissions workspace').click();
-  await selected('Admissions workspace');
+  await link('Admissions').click();
+  await selected('Admissions');
   await link('Group supervision').click();
   await selected('Group supervision');
   await page.goBack();
-  await selected('Admissions workspace');
+  await selected('Admissions');
   await page.goBack();
   await filtered();
   await page.goForward();
-  await selected('Admissions workspace');
+  await selected('Admissions');
   console.log('PASS  Student bookmark, filtered family reload, record history and cross-workspace Back/Forward');
 
   for (const width of [320, 390, 768, 1023, 1024, 1280]) {

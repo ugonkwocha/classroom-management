@@ -82,7 +82,7 @@ function buildOperationalAlerts({
       title: 'Students needing assignment',
       detail: `${assignmentCount} enrollment${assignmentCount === 1 ? '' : 's'} waiting for a class`,
       count: assignmentCount,
-      tab: 'enrollments',
+      tab: 'waitlist',
       priority: 'high',
       icon: FiClipboard,
     },
@@ -175,7 +175,7 @@ function buildOperationalAlerts({
       title: 'FluentCRM sync failures',
       detail: `${failedCrmImportCount} paid import${failedCrmImportCount === 1 ? '' : 's'} need CRM sync retry`,
       count: failedCrmImportCount,
-      tab: 'confirmed-registrations',
+      tab: 'import-history',
       priority: 'high',
       icon: FiRefreshCw,
     });

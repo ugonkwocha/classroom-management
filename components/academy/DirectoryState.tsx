@@ -25,8 +25,9 @@ export function DirectoryState({ owner, children }: { owner: string; children: R
     function saveForReload(event: PageTransitionEvent) {
       if (event.persisted) return;
       const url = new URL(window.location.href);
-      const tab = url.searchParams.get('tab');
-      if (url.pathname !== '/' || !tab) return;
+      const register = url.pathname === '/admissions' && ['enrollments', 'waitlist'].includes(url.searchParams.get('view'));
+      const tab = register ? 'enrollments' : url.pathname === '/' && url.searchParams.get('tab');
+      if (!tab) return;
       const active = Object.fromEntries(Object.entries(filters).filter(([key]) => key.startsWith(tab + '.')));
       if (!Object.keys(active).length) return;
       try {

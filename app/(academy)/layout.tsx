@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { SWRConfig } from 'swr';
 import { useAuth } from '@/lib/hooks/useAuth';
 import { workspaceHome } from '@/lib/workspaces';
+import { legacyAdmissionsLink } from '@/lib/admissions-navigation';
 import { academyMenu, resolveDestination } from '@/lib/academy-navigation';
 import { AdminShell } from '@/components/academy/AdminShell';
 import { DirectoryState } from '@/components/academy/DirectoryState';
@@ -19,7 +20,8 @@ function Workspace({ children }: { children: ReactNode }) {
   const router = useRouter();
   const menu = academyMenu(user?.role);
   const { current, invalid } = resolveDestination(menu, path, params);
-  const home = workspaceHome(user?.role);
+  const legacy = path === '/' && legacyAdmissionsLink(user?.role, params.get('tab'));
+  const home = legacy || workspaceHome(user?.role);
   const redirect = current ? invalid : path !== home;
 
   useEffect(() => {

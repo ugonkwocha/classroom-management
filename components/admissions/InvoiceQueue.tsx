@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useMemo } from 'react';
 import { FiArrowRight, FiCheckCircle, FiMail } from 'react-icons/fi';
 import { actionStyle, inputStyle } from '@/components/OperationalWorkspace';
@@ -36,7 +37,7 @@ export function PlacementSummary({ row }: { row: PrivatePayment }) {
       <p>{[l.course, l.group, l.schedule].filter(Boolean).join(' · ')}</p>
       <p className={l.emailIssue ? 'font-semibold text-amber-900' : 'text-emerald-800'}>{l.email}</p>
     </article>)}
-    <p className={muted}>Manage class changes in Enrollments. Check Email Logs for delivery updates.</p>
+    <p className={muted}>Manage class changes in <Link className="font-semibold text-blue-700 underline" href="/admissions?view=enrollments">Enrollments</Link>. Check <Link className="font-semibold text-blue-700 underline" href="/?tab=emails">Email Logs</Link> for delivery updates.</p>
   </div>;
 }
 

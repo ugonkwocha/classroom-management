@@ -35,7 +35,7 @@ import { RevenueForecast } from './RevenueForecast';
 import { DiscountAdoptionAnalysis } from './DiscountAdoptionAnalysis';
 import { getConfirmedPaidEnrollmentRows } from '@/lib/dashboard-enrollment-metrics';
 
-type DashboardTarget = 'students' | 'courses' | 'programs' | 'classes' | 'teachers' | 'pricing';
+type DashboardTarget = 'waitlist' | 'students' | 'courses' | 'programs' | 'classes' | 'teachers' | 'pricing';
 
 interface DashboardProps {
   onSelectStudent?: (studentId: string) => void;
@@ -743,7 +743,7 @@ export function Dashboard({ onSelectStudent, onNavigate }: DashboardProps) {
           <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-3 2xl:grid-cols-2 2xl:p-5">
             <DashboardButton icon={FiUserPlus} label="Add Student" accent="blue" onClick={() => onNavigate?.('students')} />
             <DashboardButton icon={FiCalendar} label="Create Class" accent="green" onClick={() => onNavigate?.('classes')} />
-            <DashboardButton icon={FiUsers} label="Assign Student" accent="purple" onClick={() => onNavigate?.('students')} />
+            <DashboardButton icon={FiUsers} label="Assign Student" accent="purple" onClick={() => onNavigate?.('waitlist')} />
             <DashboardButton icon={FiUserCheck} label="Add Tutor" accent="orange" onClick={() => onNavigate?.('teachers')} />
             <DashboardButton icon={FiLayers} label="Create Program" accent="red" onClick={() => onNavigate?.('programs')} />
             {hasPermission(PERMISSIONS.MANAGE_PRICING) && <DashboardButton icon={FiDollarSign} label="Update Pricing" accent="blue" onClick={() => onNavigate?.('pricing')} />}

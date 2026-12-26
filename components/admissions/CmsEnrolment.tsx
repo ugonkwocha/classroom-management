@@ -143,7 +143,7 @@ export default function CmsEnrolment({ row, cms, remembered, busy, suggestions, 
           <Choice family={family} act={act} previous={draft} />}
     </>}
     {draft && !legacy && <div className="flex flex-wrap gap-x-5 text-sm">
-      <Link className={link} href="/?tab=enrollments">View Enrollments →</Link>
+      <Link className={link} href="/admissions?view=enrollments">View Enrollments →</Link>
       <Link className={link} href="/?tab=emails">View Email Logs →</Link>
     </div>}
     {legacy && (clearing ? <div className={alert}>

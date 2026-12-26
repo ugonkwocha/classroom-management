@@ -1,10 +1,19 @@
 # Zoho invoices and class placement on staging
 
-[Open the test](https://staging.9jacodekids.com/admissions?view=zoho) as Super-admin, or choose **Admissions → Admissions workspace → Zoho test · My invoices**. The adjacent **Paid invoices · Trial** tab is the separate shared exercise with fictional families.
+[Open the test](https://staging.9jacodekids.com/admissions?view=zoho) as Super-admin, or choose **Admissions → Paid invoices · Private**. Use **Practice with sample invoices** for the separate shared exercise with fictional families. Admin and Customer Support see that exercise as **Paid invoices · Practice only**.
 
 **Staging sends real class emails.** Use a family with inboxes you control. Check every guardian and learner address shown before placing a learner. Staff with the usual permissions can see enrolments, payment records, rosters and email logs. The Zoho invoice and connection remain private.
 
 Use the other business’s authorised **.com** login. Leave the academy login, invoice templates, email settings and automations alone. A separate browser profile can help keep the logins distinct.
+
+## Using the unified Admissions workspace
+
+- **Paid invoices** opens your private Zoho queue on staging as Super-admin. Start with the invoice when you have one. Matching, family creation, WordPress import, enrolment and placement are available there. Opening an invoice or using the register does not send an email.
+- **Enrollments** shows the shared register to Admin and Super-admin. Search for a student and choose **Manage** to review their class, move them or resend the assignment email. Open **Waitlist** for claims and placement. **Program enrollment summary** shows totals by program and year. A completed invoice leaves the Completed view after 30 days. Enrolment records remain in the register.
+- **Find family or registration** opens the family search. **WordPress registrations** lets you preview a form before payment. For a separately confirmed payment, import the form or use **Returning family payment** for a family already on file. Check for an existing enrolment first. Never record the same payment twice.
+- **Import history** retains WordPress and returning family records, corrections, CRM retries and applicable confirmations. **Administration → Form Mappings** maintains program and batch mappings.
+- Customer Support opens one family at a time, with a waitlist filter for that family. Existing payment and placement permissions apply. The real Zoho connection is still private to its owner. Staff do not share this feed.
+- Old Confirmed Registrations and Enrollments bookmarks redirect to the corresponding Admissions views for authorised staff.
 
 ## Connect on a personal browser
 
@@ -75,7 +84,7 @@ The CMS checks the first 25 unlinked invoices in the list and checks later invoi
 
 Automatic WordPress matching compares up to ten mapped submissions from the latest twenty Fluent Forms entries with the invoice inside the CMS. It never sends the payer name to WordPress. A manual WordPress search sends only the entered search term or ID. Check the WordPress connection and active form mappings if the results are unavailable. Older records can be found by direct search.
 
-WordPress import rechecks the submission and mapping when you confirm. An already imported submission, changed form, ambiguous household or unmapped date requires review. A submission spanning multiple batches needs the existing **Confirmed Registrations** workflow. Do not enrol the same payment again from Zoho. The form, children, staging payment history, waitlist and private link are saved together. New enrolments use the CMS price and appear in the shared waitlist. Email is sent only on placement.
+WordPress import rechecks the submission and mapping when you confirm. An already imported submission, changed form, ambiguous household or unmapped date requires review. A submission spanning multiple batches needs **Admissions → Find family or registration → WordPress registrations**. Do not enrol the same payment again from Zoho. The form, children, staging payment history, waitlist and private link are saved together. New enrolments use the CMS price and appear in the shared waitlist. Email is sent only on placement.
 
 ## Place learners and check email
 

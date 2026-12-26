@@ -32,10 +32,10 @@ const fetcher = (url: string) =>
     return res.json();
   });
 
-export function useFamilies(search = '') {
+export function useFamilies(search = '', enabled = true) {
   const query = search.trim() ? `?search=${encodeURIComponent(search.trim())}` : '';
   const { data: families = [], isLoading, error, mutate } = useSWR<Family[]>(
-    `/api/families${query}`,
+    enabled ? `/api/families${query}` : null,
     fetcher,
     {
       revalidateOnFocus: true,

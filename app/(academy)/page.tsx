@@ -2,7 +2,7 @@
 
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/lib/hooks/useAuth';
-import { requestedTab, type Tab } from '@/lib/academy-navigation';
+import { destinationHref, requestedTab, type Tab } from '@/lib/academy-navigation';
 import { Dashboard } from '@/components/Dashboard';
 import { StudentManagement } from '@/components/StudentManagement';
 import { ClassManagement } from '@/components/ClassManagement';
@@ -13,7 +13,6 @@ import { TeachersManagement } from '@/components/TeachersManagement';
 import { UserManagement } from '@/components/UserManagement';
 import { PricingPage } from '@/components/PricingManagement';
 import { FamiliesManagement } from '@/components/FamiliesManagement';
-import { EnrollmentManagement } from '@/components/EnrollmentManagement';
 import { EmailLogsManagement } from '@/components/EmailLogsManagement';
 import { EmailTemplatesManagement } from '@/components/EmailTemplatesManagement';
 import { ConfirmedRegistrationsManagement } from '@/components/ConfirmedRegistrationsManagement';
@@ -28,7 +27,7 @@ export default function Home() {
   const params = useSearchParams();
   const selectedStudentId = params.get('id');
   const activeTab = requestedTab(params);
-  const handleTabChange = (tab: Tab) => router.push('/?tab=' + tab);
+  const handleTabChange = (tab: Tab) => router.push(destinationHref(tab));
 
   return <>
     {activeTab === 'dashboard' && <SecurityReminder />}
@@ -42,13 +41,7 @@ export default function Home() {
     )}
     {activeTab === 'students' && <StudentManagement selectedStudentId={selectedStudentId} />}
     {activeTab === 'families' && <FamiliesManagement />}
-    {activeTab === 'confirmed-registrations' && (
-      <ConfirmedRegistrationsManagement
-        canEditPayments={user?.role === 'SUPERADMIN' || user?.role === 'ADMIN'}
-        canManageOverrides={user?.role === 'SUPERADMIN' || user?.role === 'ADMIN'}
-      />
-    )}
-    {activeTab === 'enrollments' && <EnrollmentManagement />}
+    {activeTab === 'form-mappings' && <ConfirmedRegistrationsManagement activeTab="mappings" />}
     {activeTab === 'courses' && <CoursesManagement />}
     {activeTab === 'program-levels' && <ProgramLevelsManagement />}
     {activeTab === 'programs' && <ProgramsManagement />}

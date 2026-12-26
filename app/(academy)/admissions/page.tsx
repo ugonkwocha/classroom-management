@@ -1,5 +1,6 @@
 'use client';
 
+import { useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { workspaceRequest, card, inputStyle, actionStyle } from '@/components/OperationalWorkspace';
 import { WhatsAppFields } from '@/components/WhatsAppFields';
@@ -18,6 +19,8 @@ const endpoint = '/api/portal/admissions';
 const blank = { phone: '', phoneCountryCode: 'NG' };
 
 export default function Admissions() {
+  const params = useSearchParams();
+  const [waitlistOnly, setWaitlistOnly] = useState(params.get('view') === 'waitlist');
   const requests = useRef<AbortController | null>(null);
   useEffect(() => {
     const controller = new AbortController();
@@ -60,6 +63,7 @@ export default function Admissions() {
   return <>
     <section className={card}>
       <h2 className="text-lg font-bold">Find a family</h2>
+      <p className="mt-1 text-sm text-slate-600">Open a family to see their learners, manage the waitlist or place a student after payment is confirmed.</p>
       <form className="mt-3 flex flex-wrap gap-3" onSubmit={e => {
         e.preventDefault();
         const q = String(new FormData(e.currentTarget).get('q'));
@@ -118,9 +122,15 @@ export default function Admissions() {
           {names()}<button className={actionStyle} disabled={busy}>Save learner</button>
         </form>
       </details>
-      {detail.family.students.map(s => <article key={s.id} className={card + ' space-y-4'}>
+      {!!detail.family.students.length && <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">
+        <input type="checkbox" checked={waitlistOnly} onChange={event => setWaitlistOnly(event.target.checked)} />
+        Show only this family’s waitlist
+      </label>}
+      {waitlistOnly && !detail.family.students.some(s => s.enrollments.some(row => row.status === 'WAITLIST')) &&
+        <p className="text-sm text-slate-600">No one in this family is on the waitlist.</p>}
+      {detail.family.students.filter(s => !waitlistOnly || s.enrollments.some(row => row.status === 'WAITLIST')).map(s => <article key={s.id} className={card + ' space-y-4'}>
         <h3 className="text-lg font-bold">{s.firstName} {s.lastName}</h3>
-        {s.certificates.map(cert => <div key={cert.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+        {!waitlistOnly && s.certificates.map(cert => <div key={cert.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
           <span>Certificate issued · {cert.courseTitleSnapshot}</span>
           <button disabled={busy} className="font-semibold text-blue-700" onClick={() => {
             if (window.confirm('Resend this certificate to the verified primary guardian?')) {
@@ -128,7 +138,7 @@ export default function Admissions() {
             }
           }}>Resend to verified guardian</button>
         </div>)}
-        {s.enrollments.map(row => {
+        {s.enrollments.filter(row => !waitlistOnly || row.status === 'WAITLIST').map(row => {
           const groups = detail.options.find(o => o.id === row.programId && o.batch === row.batchNumber)?.groups || [];
           const enrollmentId = row.id;
           return <div className="space-y-3 border-t pt-3 text-sm" key={row.id}>
@@ -167,7 +177,7 @@ export default function Admissions() {
             </details>}
           </div>;
         })}
-        {detail.options.length ? <form className="flex flex-wrap gap-2" onSubmit={e => {
+        {!waitlistOnly && (detail.options.length ? <form className="flex flex-wrap gap-2" onSubmit={e => {
           e.preventDefault();
           const option = detail.options[Number(new FormData(e.currentTarget).get('option'))];
           save('waitlist', { studentId: s.id, programId: option.id, batch: option.batch }, 'Added to waitlist with payment pending.');
@@ -177,7 +187,7 @@ export default function Admissions() {
             {detail.options.map((o, i) => <option key={i} value={i}>{o.name} · Batch {o.batch}</option>)}
           </select>
           <button className={actionStyle} disabled={busy}>Add to waitlist</button>
-        </form> : <p className="text-sm text-slate-600">No open batches.</p>}
+        </form> : <p className="text-sm text-slate-600">No open batches.</p>)}
       </article>)}
     </section>}
   </>;

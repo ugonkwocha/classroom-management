@@ -52,7 +52,7 @@ export function Sidebar({ menu, current, signOut }: {
         onClick={event => {
           if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
           setOpen(false);
-          if (active) {
+          if (active && !(target.id === 'admissions' && window.location.search)) {
             event.preventDefault();
             if (group.children.length) setExpanded(prev => ({ ...prev, [group.label]: true }));
           }

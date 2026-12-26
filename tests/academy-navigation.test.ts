@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { academyMenu, resolveDestination } from '@/lib/academy-navigation';
+import { academyMenu, destinationHref, resolveDestination } from '@/lib/academy-navigation';
 
-const tabs = ['dashboard', 'confirmed-registrations', 'enrollments', 'students', 'families',
+import { admissionsView, legacyAdmissionsLink } from '@/lib/admissions-navigation';
+
+const tabs = ['dashboard', 'form-mappings', 'students', 'families',
   'teachers', 'programs', 'classes', 'courses', 'program-levels', 'email-templates', 'emails', 'users', 'settings'];
 
 describe('academy navigation', () => {
@@ -13,9 +15,10 @@ describe('academy navigation', () => {
     expect(links.map(item => item.href).sort()).toEqual(hrefs.sort());
     expect(menu.every(item => Boolean(item.link) !== Boolean(item.children.length))).toBe(true);
     const admissions = menu.find(item => item.label === 'Admissions');
-    expect(admissions.children.map(d => d.label)).toEqual(['Admissions workspace', 'Confirmed Registrations', 'Enrollments']);
+    expect(admissions.children).toEqual([]);
+    expect(admissions.link.href).toBe('/admissions');
     expect(resolveDestination(menu, '/admissions', new URLSearchParams('view=paid')).current)
-      .toEqual({ item: admissions.children[0], group: admissions });
+      .toEqual({ item: admissions.link, group: admissions });
     expect(menu.find(item => item.label === 'People').children.map(d => d.label)).toEqual(['Students', 'Families', 'Tutors']);
     for (const link of links) {
       const url = new URL(link.href, 'https://example.invalid');
@@ -43,5 +46,36 @@ describe('academy navigation', () => {
     expect(resolve('id=demo')).toBe('students');
     expect(resolve('tab=students&id=demo')).toBe('students');
     expect(resolve('tab=teachers&id=demo')).toBe('teachers');
+  });
+});
+
+describe('unified Admissions', () => {
+  it('keeps the private connection and practice data separate', () => {
+    expect(admissionsView('SUPERADMIN', null, true)).toBe('zoho');
+    expect(admissionsView('SUPERADMIN', 'zoho', false)).toBe('families');
+    expect(admissionsView('ADMIN', 'zoho', true)).toBe('families');
+    expect(admissionsView('CUSTOMER_SUPPORT', 'zoho', true)).toBe('families');
+    for (const role of ['SUPERADMIN', 'ADMIN', 'CUSTOMER_SUPPORT'] as const) {
+      expect(admissionsView(role, 'paid', false)).toBe('families');
+      expect(admissionsView(role, 'paid', true)).toBe('paid');
+      expect(admissionsView(role, 'waitlist', false)).toBe('waitlist');
+      expect(admissionsView(role, 'enrollments', false)).toBe('enrollments');
+    }
+  });
+
+  it('resolves old links and alerts without granting broader access', () => {
+    for (const role of ['ADMIN', 'SUPERADMIN'] as const) {
+      expect(legacyAdmissionsLink(role, 'enrollments')).toBe(destinationHref('enrollments'));
+      expect(legacyAdmissionsLink(role, 'confirmed-registrations')).toBe('/admissions?view=wordpress');
+      for (const view of ['wordpress', 'history', 'returning']) expect(admissionsView(role, view, false)).toBe(view);
+    }
+    expect(destinationHref('import-history')).toBe('/admissions?view=history');
+    expect(destinationHref('waitlist')).toBe('/admissions?view=waitlist');
+    for (const view of ['wordpress', 'history', 'returning']) expect(admissionsView('CUSTOMER_SUPPORT', view, true)).toBe('families');
+    for (const role of ['CUSTOMER_SUPPORT', 'TUTOR', 'PARENT', 'STUDENT', 'SUPERVISOR', 'STAFF'] as const) {
+      expect(legacyAdmissionsLink(role, 'confirmed-registrations')).toBeNull();
+      expect(legacyAdmissionsLink(role, 'enrollments')).toBeNull();
+      if (role !== 'CUSTOMER_SUPPORT') expect(admissionsView(role, 'paid', true)).toBeNull();
+    }
   });
 });
