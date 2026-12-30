@@ -53,3 +53,11 @@ export type StaffRegistration = RegistrationView & {
 
 export const registrationDesk = '/api/portal/admissions/registrations';
 export const registrationPath = '/api/registration';
+
+// Keep the saved time unchanged for the server's offer comparison. Some
+// timetables have the same time in the slot and schedule fields.
+export function registrationTimeLabel(time: string) {
+  const parts = time.split(' · ');
+  const normalise = (part: string) => part.trim().toLowerCase().replace(/\s+/g, ' ');
+  return parts.length === 2 && normalise(parts[0]) === normalise(parts[1]) ? parts[0].trim() : time;
+}

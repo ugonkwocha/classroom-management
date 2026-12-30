@@ -26,6 +26,9 @@ module.exports = async function registrationSmoke({ support, admin, base, db, br
   await support.getByLabel('Last name').fill('Learner');
   await support.getByLabel('Birthday (optional)').fill('2016-02-29');
   await support.getByLabel('Programme and batch').selectOption({ index: 1 });
+  // Several course options in one batch must not open a second, empty selection.
+  const numberOfBatches = await support.getByLabel('Programme and batch').locator('option:not([value=""])').count();
+  assert.equal(await button(support, 'Add another batch').count(), numberOfBatches > 1 ? 1 : 0);
   await support.getByLabel('Course and time').selectOption(group.id);
   await support.getByLabel('Estimated fee').selectOption('FULL_PRICE');
   await support.getByText(/Allow changes at the same fee/).click();

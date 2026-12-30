@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { FiCheckCircle, FiClock, FiBookOpen } from 'react-icons/fi';
 import { naira } from '@/lib/admission-pricing';
-import type { RegistrationView, SelectionView } from '@/lib/registration-types';
+import { registrationTimeLabel, type RegistrationView, type SelectionView } from '@/lib/registration-types';
 
 type Change = { action: 'report' | 'edit'; selectionId: string; offerId?: string };
 const primary = 'inline-flex min-h-11 items-center justify-center rounded-xl bg-blue-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50';
@@ -35,7 +35,7 @@ export function RegistrationSummary({ data, onChange, busy }: {
         </div>
         <p className="text-sm text-slate-600">{item.programme} · Batch {item.batch}</p>
         <div className="flex flex-wrap items-start justify-between gap-2 border-t pt-3">
-          <div><p className="font-bold">{item.course}</p><p className="text-sm text-slate-600">Preferred time · {item.time}</p></div>
+          <div><p className="font-bold">{item.course}</p><p className="text-sm text-slate-600">Preferred time · {registrationTimeLabel(item.time)}</p></div>
           {(unpaid || review) && <div className="text-sm"><b>{naira(item.amount)}</b> · {item.price}</div>}
         </div>
         {review && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
@@ -51,7 +51,7 @@ export function RegistrationSummary({ data, onChange, busy }: {
             {edit.mode === 'edit' ? <label className="block font-semibold">Approved options for {item.learner}
               <select name="offer" required defaultValue="" className="mt-2 block min-h-11 w-full rounded-lg border bg-white px-2">
                 <option disabled value="">Select an option</option>
-                {item.alternatives.map(o => <option key={o.id} value={o.id}>{o.courseName} · {o.time}</option>)}
+                {item.alternatives.map(o => <option key={o.id} value={o.id}>{o.courseName} · {registrationTimeLabel(o.time)}</option>)}
               </select></label> : <p>Have you transferred the fee for {item.learner} in Batch {item.batch}? Changes will pause while Admissions checks the payment.</p>}
             <div className="flex flex-wrap items-center gap-4"><button disabled={busy} className={primary}>
               {edit.mode === 'report' ? 'Yes, report transfer' : 'Save selection'}</button>

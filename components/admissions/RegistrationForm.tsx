@@ -8,7 +8,7 @@ import { PhoneInput } from '@/components/ui/PhoneInput';
 import { whatsappDraft, whatsappPayload } from '@/lib/whatsapp';
 import { latestBirthday } from '@/lib/learner-birthday';
 import { naira } from '@/lib/admission-pricing';
-import { registrationDesk, type RegistrationContact, type RegistrationOptions, type RegistrationOffer } from '@/lib/registration-types';
+import { registrationDesk, registrationTimeLabel, type RegistrationContact, type RegistrationOptions, type RegistrationOffer } from '@/lib/registration-types';
 
 const blankChoice = () => ({ batch: '', offerId: '', alternatives: [] as string[], priceType: '', reported: false });
 const blankLearner = () => ({ studentId: '', firstName: '', lastName: '', dob: '', selections: [blankChoice()] });
@@ -39,7 +39,7 @@ function Selection({ choice, options, update, used }: {
         <select required disabled={!choice.batch} className={field} value={choice.offerId}
           onChange={e => update({ ...choice, offerId: e.target.value, alternatives: [] })}>
           <option value="">Select a course</option>
-          {available.map(o => <option key={o.id} value={o.id}>{o.courseName} · {o.time}</option>)}
+          {available.map(o => <option key={o.id} value={o.id}>{o.courseName} · {registrationTimeLabel(o.time)}</option>)}
         </select></label>
       <label className={label}>Estimated fee
         <select required className={field} value={choice.priceType}
@@ -56,7 +56,7 @@ function Selection({ choice, options, update, used }: {
       <p className="my-2 text-slate-600">Select only options this learner qualifies for. The verified parent can switch while unpaid.</p>
       {alternatives.map(o => <label key={o.id} className="flex gap-2 py-1.5"><input className={box} type="checkbox"
         checked={choice.alternatives.includes(o.id)} onChange={e => update({ ...choice, alternatives: e.target.checked ?
-          [...choice.alternatives, o.id] : choice.alternatives.filter(id => id !== o.id) })} />{o.courseName} · {o.time}</label>)}
+          [...choice.alternatives, o.id] : choice.alternatives.filter(id => id !== o.id) })} />{o.courseName} · {registrationTimeLabel(o.time)}</label>)}
     </details>}
   </div>;
 }
@@ -71,6 +71,7 @@ export default function RegistrationForm({ options, saved }: { options: Registra
   const [approved, approve] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const batchLimit = Math.min(24, new Set(options.offers.map(batchKey)).size);
   const price = (c: Choice) => options.prices.find(p => p.priceType === c.priceType)?.amount ?? 0;
   const total = learners.flatMap(l => l.selections).reduce((sum, c) => sum + (c.reported ? 0 : price(c)), 0);
   const update = (index: number, data: Partial<Learner>) => setLearners(learners.map((l, i) => i === index ? { ...l, ...data } : l));
@@ -152,9 +153,9 @@ export default function RegistrationForm({ options, saved }: { options: Registra
                 update(index, { selections: learner.selections.filter((_,k) => j !== k) }); approve(false);
               }}>Remove batch</button>}
             </div>)}
-            <button type="button" className={add} disabled={learner.selections.length >= 24} onClick={() => {
+            {learner.selections.length < batchLimit && <button type="button" className={add} onClick={() => {
               update(index, { selections: [...learner.selections, blankChoice()] }); approve(false);
-            }}><FiPlus />Add another batch</button>
+            }}><FiPlus />Add another batch</button>}
           </section>)}
           <button type="button" className={add} disabled={learners.length >= 20} onClick={() => {
             setLearners([...learners, blankLearner()]); approve(false);
