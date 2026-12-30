@@ -15,6 +15,7 @@ const loading = () => <p role="status" className="p-4 text-sm text-slate-600">Op
 const ZohoTest = dynamic(() => import('./ZohoTest'), { ssr: false, loading });
 const ConnectedInvoices = dynamic(() => import('./ConnectedInvoices'), { ssr: false, loading });
 const PaidInvoices = dynamic(() => import('./PaidInvoices'), { loading });
+const Registrations = dynamic(() => import('./Registrations'), { loading });
 const PlacementTasks = dynamic(() => import('./GroupPlacement').then(m => m.PlacementTasks), { loading });
 const Register = dynamic(() => import('@/components/EnrollmentManagement').then(m => m.EnrollmentManagement), { loading });
 const Registration = dynamic(() => import('@/components/ConfirmedRegistrationsManagement')
@@ -49,6 +50,8 @@ export default function AdmissionsTabs({ children, trials }: { children: React.R
 
   return <div className="min-w-0 space-y-4 text-slate-950">
     <nav aria-label="Admissions tools" className="flex flex-wrap items-center gap-1 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm">
+      {trials && <Link href="/admissions?view=registrations" aria-current={selected(view === 'registrations')}
+        className={link(view === 'registrations')}><FiFileText aria-hidden /> Registrations</Link>}
       {showInvoices && <Link href="/admissions?view=zoho" aria-current={selected(view === 'zoho')} className={link(view === 'zoho')}>
         {access?.shared ? <FiUsers aria-hidden /> : <FiLock aria-hidden />} Paid invoices
         <span className="rounded-md bg-blue-50 px-1.5 py-0.5 text-xs text-blue-900">{access?.shared ? 'Shared' : 'Private'}</span>
@@ -76,6 +79,7 @@ export default function AdmissionsTabs({ children, trials }: { children: React.R
       status.configured ? <UnavailableConnection resetKey={status.resetKey} refreshAccess={mutate} /> :
         <ZohoTest refreshAccess={mutate} />)}
     {view === 'paid' && <PaidInvoices />}
+    {view === 'registrations' && <Registrations key={user.id} userId={user.id} admin={admin} />}
     {view === 'families' && children}
     {register && admin && <Register unified={trials} viewMode={view === 'waitlist' ? 'WAITLIST' : 'ALL'} />}
     {register && !admin && <>

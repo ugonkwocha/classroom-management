@@ -661,6 +661,71 @@ enum StudentProgressRating {
   NEEDS_SUPPORT
 }
 
+// Prospective registration is separate from the official family and paid roster.
+// Directory ids are historical bindings. Always resolve them against live records
+// before granting access. Deleting a guardian must never make a case unlinked.
+model AdmissionRegistration {
+  id             String    @id @default(uuid())
+  requestId      String    @unique
+  createdById    String
+  guardianName   String
+  email          String
+  phone          String
+  country        String
+  whatsapp       Json?
+  guardianId     String?
+  familyId       String?
+  revision       Int       @default(1)
+  linkHash       String?   @unique
+  linkExpiresAt  DateTime?
+  lastSentAt     DateTime?
+  verifiedAt     DateTime?
+  sessionHash    String?   @unique
+  sessionEndsAt  DateTime?
+  revokedAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  learners       RegistrationLearner[]
+
+  @@index([guardianId, createdAt])
+  @@index([email])
+  @@index([createdAt, id])
+}
+
+model RegistrationLearner {
+  id             String                @id @default(cuid())
+  registrationId String
+  registration   AdmissionRegistration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+  studentId      String?
+  firstName      String
+  lastName       String
+  dateOfBirth    DateTime?             @db.Date
+  selections     RegistrationSelection[]
+
+  @@index([registrationId])
+}
+
+model RegistrationSelection {
+  id             String              @id @default(cuid())
+  learnerId      String
+  learner        RegistrationLearner @relation(fields: [learnerId], references: [id], onDelete: Cascade)
+  duplicateKey   String?             @unique
+  programId      String
+  programName    String
+  batch          Int
+  courseId       String
+  courseName     String
+  preferredTime  String
+  approvedOffers Json
+  priceType      String
+  priceLabel     String
+  quotedAmount   Int
+  reportedAt     DateTime?
+  enrollmentId   String?             @unique
+
+  @@unique([learnerId, programId, batch])
+}
+
 // ==================== Paid Registration Imports ====================
 model FluentFormMapping {
   id                  String   @id @default(cuid())

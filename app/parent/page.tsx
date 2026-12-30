@@ -65,6 +65,7 @@ type ParentEnrollment = {
 };
 
 type ParentDashboard = {
+  registrations?: { id: string; createdAt: string; family: string; count: number }[];
   notificationContacts: ParentNotificationContact[];
   guardian: { firstName: string; lastName: string };
   summary: {
@@ -198,6 +199,14 @@ export default function ParentDashboardPage() {
               ))}
             </section>
 
+            {!!dashboard.registrations?.length && <section className="mt-6 rounded-2xl border bg-white p-5">
+              <h2 className="text-lg font-bold">Registrations</h2>
+              {dashboard.registrations.map(row => <Link href={'/registration/' + row.id} key={row.id}
+                className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm">
+                <span>{row.family} · {row.count} {row.count === 1 ? 'learner' : 'learners'} · {new Date(row.createdAt).toLocaleDateString('en-GB')}</span>
+                <strong className="text-blue-700">Review registration →</strong>
+              </Link>)}
+            </section>}
             {dashboard.notificationContacts?.map(contact => (
               <ParentWhatsAppSettings key={contact.id} contact={contact} showFamily={dashboard.notificationContacts.length > 1} />
             ))}

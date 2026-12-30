@@ -6,6 +6,7 @@ import { hasPermission, PERMISSIONS as P } from './permissions';
 export function admissionsView(role: UserRole, requested: string | null, trials: boolean, connected = false) {
   if (!hasPermission(role, P.MANAGE_ADMISSIONS)) return null;
   const admin = hasPermission(role, P.READ_ENROLLMENTS);
+  if (trials && requested === 'registrations') return 'registrations';
   if (trials && requested === 'paid') return 'paid';
   if (trials && (role === 'SUPERADMIN' || connected) && (!requested || requested === 'zoho')) return 'zoho';
   if (requested === 'enrollments' || requested === 'waitlist') return requested;

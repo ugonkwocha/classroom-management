@@ -244,6 +244,7 @@ module.exports = async function roleSmoke(browser, db, base, admin) {
   assert.match(latest.subject, /Updated class details for Child 1/);
   assert.equal(latest.payload.transfer, true);
   await admin.setViewportSize({ width: 390, height: 844 });
+  await require('./registration-browser-smoke')({ support, admin, base, db, browser, group });
   await db.class.delete({ where: { id: alternative.id } });
   console.log('PASS  Mobile transfer safeguards, Admin referral, unchanged seat and class email queue');
 

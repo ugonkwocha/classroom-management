@@ -87,6 +87,7 @@ echo 'PASS  Startup refused an unavailable database'
 db academy_family_test
 start
 FAMILY_INTEGRATION_TESTS=1 node_modules/.bin/vitest run tests/family-integration.test.ts
+FAMILY_INTEGRATION_TESTS=1 node_modules/.bin/vitest run tests/registration-access.test.ts
 db academy_mfa_test
 start
 MFA_INTEGRATION_TESTS=1 node_modules/.bin/vitest run --exclude tests/family-integration.test.ts --exclude tests/zoho-persistence.test.ts

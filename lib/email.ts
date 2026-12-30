@@ -871,6 +871,17 @@ export async function sendParentPortalActivationEmail(
   return sendTransactionalEmail(params.recipient, buildParentPortalActivationEmail(params));
 }
 
+export function sendRegistrationAccessEmail(email: string, link: string) {
+  const subject = 'Review your registration · 9jacodekids';
+  const intro = 'Use this private link to review your registration on the 9jacodekids staging site.';
+  const expiry = 'This link works once and expires in 30 minutes. If you did not request it, you can ignore this email.';
+  return sendTransactionalEmail({ email }, {
+    subject, text: [intro, link, expiry].join('\n\n'),
+    html: '<div style="font:16px/1.6 Arial,sans-serif;color:#102447"><strong>9jacodekids Academy</strong><p>' +
+      intro + '</p><p><a style="color:#194bc7" href="' + escapeHtml(link) + '">Review registration</a></p><p>' + expiry + '</p></div>',
+  });
+}
+
 function buildPasswordResetEmail(params: PasswordResetEmailParams) {
   const safeName = escapeHtml(params.recipient.name || 'there');
   const requestText = params.requestedByName
