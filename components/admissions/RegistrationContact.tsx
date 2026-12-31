@@ -85,16 +85,17 @@ export function RegistrationContact({ group, data, admin, refresh }: {
     {data.restricted && <p className="font-semibold text-red-800">Check the guardian and learners in Families before contacting anyone.</p>}
     {closedReason && <p className="break-words rounded-lg bg-slate-100 p-3 font-semibold">Follow-up closed · {closedReason}</p>}
     {!!group.reported.length && <div className="space-y-1 rounded-xl bg-amber-50 p-3 text-amber-950">
-      <p className="font-bold">Payment review · Reminders paused</p>
+      <p className="font-bold">Awaiting Admin review</p>
       {choices(group.reported).map(item => <p key={item.id}>{itemLabel(item)}</p>)}
-      <p>Admin checks the bank record. Use Paid invoices for a verified payment.</p>
+      <p>{group.unpaid.length ? 'Skip reminders for the items above while Admin checks the bank record.' :
+        'Payment reminders are paused while Admin checks the bank record.'}</p>
       {admin && !edit && !data.revoked && !data.restricted &&
         <button className={link} onClick={() => start('Return to unpaid')}>Return to unpaid</button>}
     </div>}
     {!!group.review.length && <p className="rounded-lg bg-amber-50 p-3 text-amber-950">Check the enrolment, course and fee before following up on {choices(group.review).map(itemLabel).join(' / ')}.</p>}
     {!group.unpaid.length && !group.reported.length && !group.review.length && <p className="font-semibold text-emerald-800">All selections paid. Reminders have stopped.</p>}
     {!!group.unpaid.length && !data.revoked && <div className="space-y-1">
-      <p className="font-semibold">Unpaid selections</p>
+      <p className="font-semibold">{open && group.reported.length ? 'Follow up only for' : 'Unpaid selections'}</p>
       {choices(group.unpaid).map(item => <p key={item.id}>{itemLabel(item)}</p>)}
       <p className="text-xs text-slate-600">Unsuccessful attempts · {attempts} of {policy.maxAttempts} · Every {policy.intervalHours}h</p>
     </div>}

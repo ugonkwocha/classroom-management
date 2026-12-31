@@ -40,7 +40,8 @@ export function RegistrationSummary({ data, onChange, busy, children }: {
           {(unpaid || review) && <div className="text-sm"><b>{naira(item.amount)}</b> · {item.price}</div>}
         </div>
         {review && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
-          {item.status === 'Payment reported' ? 'The transfer is awaiting verification. Please don’t pay again.' :
+          {item.status === 'Payment reported' ? (onChange ? 'The transfer is awaiting verification. Please don’t pay again.' :
+            'The transfer is awaiting verification.') :
             'Please check this selection with Admissions before paying.'}</p>}
         {!review && !unpaid && <p className="text-sm text-slate-600">See the family dashboard for your enrolment. Please contact Support for changes.</p>}
         {onChange && unpaid && (edit?.item.id === item.id ?
