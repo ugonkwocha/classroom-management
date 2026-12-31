@@ -12,6 +12,8 @@ Open [Admissions → Registrations](https://staging.9jacodekids.com/admissions?v
 4. **Record a transfer.** Use **Report transfer** to select the covered learners and batches. The same review applies if a parent reported a transfer or staff recorded one during intake. Check that only the remaining unpaid items are followed up. Admin checks the bank and handles the paid invoice as usual. **Return to unpaid** requires Admin or Super-admin and a reason. Never use this for confirmed selections.
 5. **End or resume follow-ups.** **Close follow-up** needs a reason and preserves parent access. **Stop contact** suppresses reminders on current and future registrations using that guardian email. When a parent returns, Support can choose **Reopen follow-up**, confirm permission and record the reason. This resets attempts for that programme on this registration only. **Close registration access** separately ends registration access and is permanent for that record.
 
+**Agreed dates.** If a parent promises to pay on Friday, logging a message on Wednesday leaves the Friday reminder in place. Staff can enter a different date to reschedule. Once the agreed time has passed, the next contact uses the programme interval unless staff set another date.
+
 Follow-ups use CMS registrations, including earlier ones. WordPress intake, email notifications and WhatsApp conversations continue through their existing channels. No automated outreach, payment confirmation, enrolment, placement or seat reservation takes place in the queue.
 
 ## Try 2E.2A on staging

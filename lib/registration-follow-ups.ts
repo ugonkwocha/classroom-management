@@ -79,7 +79,8 @@ async function loadReminders(tx: Tx, rows: Source[], views: RegistrationView[], 
       }));
       return { policy, unpaid, reported, review, closedReason, stopped, attempts: state?.attempts ?? 0,
         lastContact: history.find(e => !!e.channel), history: detail ? history : [],
-        nextAt: next?.toISOString() || null, due: !!next && next.getTime() <= now };
+        nextAt: next?.toISOString() || null, due: !!next && next.getTime() <= now,
+        hasCustomDate: !!next && !!state?.nextAt };
     });
     return { reminders, restricted, whatsappNumber };
   });

@@ -372,6 +372,32 @@ describe.skipIf(process.env.FAMILY_INTEGRATION_TESTS !== '1')('registration acce
     expect((await detail(id)).reminders.find(g => g.policy.programId === programId).attempts).toBe(0);
   });
 
+  it('keeps a future appointment across interim contacts, allows a new date and resumes the interval after it is due', async () => {
+    const id = await create(input());
+    const promise = new Date(Date.now() + 3 * 86400000).toISOString();
+    const replacement = new Date(Date.now() + 4 * 86400000).toISOString();
+    expect((await contact(id, 1, 'Payment promised', { nextAt: promise })).status).toBe(200);
+    mock.userId = 'second-officer';
+    expect((await contact(id, 2, 'Message sent')).status).toBe(200);
+    const group = (await detail(id)).reminders[0];
+    expect(group).toMatchObject({ nextAt: promise, hasCustomDate: true, attempts: 0 });
+    expect(group.history[0].nextAt).toBe(promise);
+    expect((await contact(id, 3, 'No response')).status).toBe(200);
+    expect((await detail(id)).reminders[0]).toMatchObject({ nextAt: promise, attempts: 1 });
+    expect((await contact(id, 4, 'Call back')).status).toBe(400);
+    expect((await contact(id, 4, 'Call back', { nextAt: replacement })).status).toBe(200);
+    expect((await detail(id)).reminders[0].nextAt).toBe(replacement);
+    await prisma.registrationFollowUp.update({
+      where: { registrationId_programId: { registrationId: id, programId } },
+      data: { nextAt: new Date(Date.now() - 60000) },
+    });
+    expect((await detail(id)).reminders[0].due).toBe(true);
+    expect((await contact(id, 5, 'Message sent')).status).toBe(200);
+    const resumed = (await detail(id)).reminders[0];
+    expect(resumed).toMatchObject({ hasCustomDate: false, due: false });
+    expect(Date.parse(resumed.nextAt) - Date.parse(resumed.lastContact.occurredAt)).toBe(86400000);
+  });
+
   it('reschedules open work by programme while preserving promises and previously closed cases', async () => {
     const data = input();
     const id = await create(data);

@@ -94,9 +94,13 @@ export async function recordContact(tx: Tx, actor: Actor, row: Registration, bod
   ensure(occurredAt <= now && occurredAt.getTime() >= Math.floor(Date.parse(last) / 60000) * 60000,
     'Use a contact time between the last contact or registration and now.', 400);
   const scheduled = outcome === 'Payment promised' || outcome === 'Call back';
-  const nextAt = body.nextAt ? timestamp(body.nextAt) : null;
-  ensure(!scheduled || nextAt, 'Schedule the agreed follow-up time.', 400);
-  ensure(!nextAt || nextAt > now, 'Choose a future follow-up time.', 400);
+  const requested = body.nextAt ? timestamp(body.nextAt) : null;
+  ensure(!scheduled || requested, 'Schedule the agreed follow-up time.', 400);
+  ensure(!requested || requested > now, 'Choose a future follow-up time.', 400);
+  // An interim contact must not replace a future appointment with the
+  // programme interval. Once it falls due, use the interval again.
+  const existing = group.hasCustomDate && group.nextAt ? new Date(group.nextAt) : null;
+  const nextAt = requested || (existing && existing > now ? existing : null);
   const failed = outcome === 'No response' || outcome === 'Unreachable';
   const payment = report || release;
   const preserveAttempts = payment || stop || manualClose || outcome === 'Message sent';

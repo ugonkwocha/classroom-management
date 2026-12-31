@@ -13,7 +13,7 @@ export type ContactEntry = {
   occurredAt: string; recordedAt: string; attempts: number; nextAt?: string; closedReason?: string; selectionIds?: string[];
 };
 export type Reminder = {
-  policy: Policy; due: boolean; nextAt: string | null; closedReason: string | null; stopped: boolean; attempts: number;
+  policy: Policy; due: boolean; nextAt: string | null; hasCustomDate: boolean; closedReason: string | null; stopped: boolean; attempts: number;
   unpaid: string[]; reported: string[]; review: string[]; history: ContactEntry[]; lastContact?: ContactEntry;
 };
 export type StaffReminders = {

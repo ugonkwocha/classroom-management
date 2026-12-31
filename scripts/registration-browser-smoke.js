@@ -54,6 +54,14 @@ module.exports = async function registrationSmoke({ support, admin, base, db, br
   await support.getByRole('button', { name: /Test Guardian.*Payment promised/ }).waitFor();
   await checkWidth(support, 'follow-up-queue');
   await support.getByRole('button', { name: /Test Guardian/ }).click();
+  const next = support.getByText(/^Next ·/);
+  const appointment = await next.innerText();
+  await button(support, 'Log contact').click();
+  await support.getByRole('combobox', { name: 'Outcome' }).selectOption('Message sent');
+  await support.getByText(/Leave blank to keep/).waitFor();
+  await button(support, 'Save contact').click();
+  await support.getByRole('heading', { name: 'Staff history · 2' }).waitFor();
+  assert.equal(await next.innerText(), appointment);
   await button(support, 'Close follow-up').click();
   await support.getByLabel('Reason', { exact: true }).fill('Family paused their plans.');
   await button(support, 'Confirm closure').click();

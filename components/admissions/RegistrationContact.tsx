@@ -142,7 +142,10 @@ export function RegistrationContact({ group, data, admin, refresh }: {
       {!ends && !report && !release && <label className="block font-semibold">
         {scheduled ? 'Agreed follow-up (WAT)' : 'Next follow-up (WAT, optional)'}
         <input type="datetime-local" className={input} name="nextAt" required={scheduled}/>
-        {!scheduled && <span className="text-xs font-normal text-slate-600">Leave blank to use the {policy.intervalHours}-hour interval.</span>}
+        {!scheduled && <span className="text-xs font-normal text-slate-600">
+          {group.hasCustomDate && !group.due ? 'Leave blank to keep ' + wat(nextAt) + '.' :
+            'Leave blank to use the ' + policy.intervalHours + '-hour interval.'}
+        </span>}
       </label>}
       <label className="block font-semibold">{reason ? 'Reason' : 'Staff note (optional)'}
         <textarea name="note" rows={2} maxLength={500} required={reason} className={input} placeholder="Keep bank details out of notes"/></label>
