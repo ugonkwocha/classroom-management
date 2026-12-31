@@ -684,6 +684,8 @@ model AdmissionRegistration {
   sessionHash    String?   @unique
   sessionEndsAt  DateTime?
   revokedAt      DateTime?
+  archivedAt     DateTime?
+  isExample      Boolean   @default(false)
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
   learners       RegistrationLearner[]

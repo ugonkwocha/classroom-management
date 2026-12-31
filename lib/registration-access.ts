@@ -58,7 +58,7 @@ export async function staff(req: NextRequest) {
 export async function registrationRecord(tx: Tx, id: string) {
   ensure(typeof id === 'string' && /^[a-f0-9-]{36}$/i.test(id), expired, 403);
   const row = await tx.admissionRegistration.findUnique({ where: { id }, include: recordInclude });
-  ensure(row, expired, 403);
+  ensure(row && !row.archivedAt, expired, 403);
   return row;
 }
 
@@ -71,7 +71,7 @@ export async function sendAccess(req: NextRequest, id: string, actorId: string) 
   const linkHash = hashParentAccessToken(token);
   const email = await prisma.$transaction(async tx => {
     const row = await registrationRecord(tx, id);
-    ensure(!row.guardianId && !row.familyId && !row.revokedAt, 'Check the registration before sending a link.');
+    ensure(!row.isExample && !row.guardianId && !row.familyId && !row.revokedAt, 'Check the registration before sending a link.');
     const sent = await tx.admissionRegistration.updateMany({
       where: { id, guardianId: null, revokedAt: null,
         OR: [{ lastSentAt: null }, { lastSentAt: { lt: new Date(Date.now() - 60000) } }] },
@@ -100,7 +100,7 @@ export async function redeemAccess(req: NextRequest, id: string, token: unknown)
   await prisma.$transaction(async tx => {
     const now = new Date();
     const used = await tx.admissionRegistration.updateMany({
-      where: { id, linkHash: hashParentAccessToken(token), linkExpiresAt: { gt: now }, revokedAt: null,
+      where: { id, linkHash: hashParentAccessToken(token), linkExpiresAt: { gt: now }, revokedAt: null, archivedAt: null, isExample: false,
         guardianId: null, familyId: null },
       data: { verifiedAt: now, linkHash: null, linkExpiresAt: null, sessionHash: hashParentAccessToken(session),
         sessionEndsAt: new Date(now.getTime() + sessionSeconds * 1000) },

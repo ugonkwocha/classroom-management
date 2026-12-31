@@ -33,12 +33,14 @@ function RegistrationDetails({ data, admin, refresh }: {
     finally { setBusy(false); }
   }
 
-  return <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(18rem,1fr)]">
+  return <div className={data.isExample ? 'max-w-4xl' : 'grid items-start gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(18rem,1fr)]'}>
     <RegistrationSummary data={data}>
-      <p className="break-words text-sm font-semibold">{data.email} · {data.phone}</p>
+      <p className="break-words text-sm font-semibold">{data.email} · {data.phone}
+        {data.isExample && <span className="ml-2 inline-block rounded bg-slate-100 px-2 py-1 text-xs text-slate-600">Example family</span>}
+      </p>
       {data.reminders.map(group => <RegistrationContact key={group.policy.programId} data={data} group={group} admin={admin} refresh={refresh}/>)}
     </RegistrationSummary>
-    <aside className="min-w-0 space-y-4 text-sm">
+    {!data.isExample && <aside className="min-w-0 space-y-4 text-sm">
       <section className={card + ' space-y-3'}>
         <h3 className="text-base font-bold">Parent access</h3>
         <p className="break-all">{data.email}</p>
@@ -71,7 +73,7 @@ function RegistrationDetails({ data, admin, refresh }: {
         <ol className="divide-y">{data.history.map((h,i) => <li key={i} className="py-2">{h.action}
           <p className="text-xs text-slate-600">{date(h.createdAt)}</p></li>)}</ol>
       </section>
-    </aside>
+    </aside>}
   </div>;
 }
 

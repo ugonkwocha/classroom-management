@@ -398,6 +398,28 @@ describe.skipIf(process.env.FAMILY_INTEGRATION_TESTS !== '1')('registration acce
     expect(Date.parse(resumed.nextAt) - Date.parse(resumed.lastContact.occurredAt)).toBe(86400000);
   });
 
+  it('preserves archived history and isolates example follow-ups from mail, purchases and parent access', async () => {
+    const before = await counts();
+    const data = input();
+    const id = await create(data);
+    await prisma.admissionRegistration.update({ where: { id }, data: { isExample: true } });
+    expect((await detail(id)).isExample).toBe(true);
+    expect((await send(id)).status).toBe(409);
+    expect(mock.token).toBe('');
+    expect((await show(id)).status).toBe(403);
+    expect((await contact(id, 1, 'No response')).status).toBe(200);
+    mock.role = 'SUPERADMIN';
+    expect((await staff({ action: 'attach', id, confirmed: true, revision: 2, reference: 'PUR-123' })).status).toBe(403);
+    const matches = async () => (await (await queue({ action: 'search', query: data.email })).json()).counts.all;
+    expect(await matches()).toBe(1);
+    await prisma.admissionRegistration.update({ where: { id }, data: { archivedAt: new Date() } });
+    expect(await matches()).toBe(0);
+    expect((await deskGet(request(id))).status).toBe(403);
+    expect((await contact(id, 2, 'Message sent')).status).toBe(403);
+    expect(await prisma.registrationContactEvent.count({ where: { registrationId: id } })).toBe(1);
+    expect(await counts()).toEqual(before);
+  });
+
   it('reschedules open work by programme while preserving promises and previously closed cases', async () => {
     const data = input();
     const id = await create(data);

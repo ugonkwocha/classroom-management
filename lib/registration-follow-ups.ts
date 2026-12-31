@@ -122,6 +122,7 @@ export async function registrationQueue(tx: Tx, { offset = 0, filter = 'all', pr
   const words = query.trim().split(/\s+/).filter(Boolean);
   const phone = /^[+0-9 ().-]+$/.test(query) ? query.replace(/\D/g, '').replace(/^0/, '') : '';
   const where: Prisma.AdmissionRegistrationWhereInput = {
+    archivedAt: null,
     ...(programId && { learners: { some: { selections: { some: { programId } } } } }),
     AND: (phone ? [phone] : words).map(word => {
       const search = { contains: word.replace(/[\\%_]/g, '\\$&'), mode: 'insensitive' as const };

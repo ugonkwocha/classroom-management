@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
       });
       if (guardians.length) {
         const rows = await prisma.admissionRegistration.findMany({
-          where: { revokedAt: null, OR: guardians.map(g => ({
+          where: { revokedAt: null, archivedAt: null, isExample: false, OR: guardians.map(g => ({
             guardianId: g.id, familyId: g.familyId, email: g.email?.trim().toLowerCase() || '',
           })) },
           orderBy: { createdAt: 'desc' },

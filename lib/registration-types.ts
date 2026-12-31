@@ -41,6 +41,7 @@ export type RegistrationView = {
 };
 
 export type StaffRegistration = RegistrationView & import('./registration-follow-up-types').StaffReminders & {
+  isExample: boolean;
   email: string;
   phone: string;
   lastSentAt: string | null;

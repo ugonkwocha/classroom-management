@@ -102,7 +102,7 @@ export default function AdmissionsTabs({ children, trials }: { children: React.R
         canEditPayments={hasPermission(P.UPDATE_CONFIRMED_REGISTRATION)}
         canManageOverrides={hasPermission(P.OVERRIDE_CLOSED_BATCH_ENROLLMENT)} />
     </>}
-    {showInvoices && <div className="flex flex-wrap items-center gap-x-4 text-sm text-slate-600">
+    {showInvoices && view !== 'registrations' && <div className="flex flex-wrap items-center gap-x-4 text-sm text-slate-600">
       {view === 'paid' ? <Link href="/admissions?view=zoho" className="py-3 font-semibold text-blue-700 hover:underline">Return to paid invoices</Link> :
         <Link href="/admissions?view=paid" className="py-3 font-semibold text-blue-700 hover:underline">Practice with sample invoices</Link>}
       <span>Practice is shared with staging staff and uses fictional records.</span>

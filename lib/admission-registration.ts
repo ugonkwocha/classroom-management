@@ -74,7 +74,7 @@ export async function lookupGuardian(tx: Tx, address: unknown) {
 }
 
 export async function canReadRegistration(tx: Tx, row: Registration, parentUserId?: string) {
-  if (row.revokedAt) return false;
+  if (row.revokedAt || row.archivedAt || row.isExample) return false;
   if (!row.guardianId) return !row.familyId && !parentUserId && row.learners.every(l => !l.studentId);
   if (!parentUserId) return false;
   const guardian = await tx.parentGuardian.findFirst({
@@ -240,7 +240,7 @@ export async function staffDetail(tx: Tx, row: Registration) {
   const guardian = row.guardianId && await tx.parentGuardian.findUnique({ where: { id: row.guardianId }, select: { userId: true } });
   const held = !row.revokedAt && !!row.guardianId && (!guardian?.userId || !await canReadRegistration(tx, row, guardian.userId));
   return {
-    ...await registrationView(tx, row), held, email: row.email, phone: row.phone, revoked: !!row.revokedAt,
+    ...await registrationView(tx, row), held, email: row.email, phone: row.phone, revoked: !!row.revokedAt, isExample: row.isExample,
     verifiedAt: row.verifiedAt, lastSentAt: row.lastSentAt, createdAt: row.createdAt,
     history: await tx.accessEvent.findMany({ where: { targetId: row.id }, orderBy: { createdAt: 'desc' },
       take: 12, select: { action: true, createdAt: true } }),
@@ -250,6 +250,7 @@ export async function staffDetail(tx: Tx, row: Registration) {
 // Reference an already confirmed CMS purchase. This never creates a household,
 // confirms money, enrols or places a learner, or grants household access.
 export async function attachPurchase(tx: Tx, row: Registration, actorId: string, ref: unknown) {
+  ensure(!row.isExample, 'This family cannot be linked to a purchase.', 403);
   const reference = field(ref, 'purchase reference', 40).toUpperCase();
   const guardian = await directoryContact(tx, row.email);
   const mismatch = 'Check the verified family, learner, batch and confirmed purchase. No change was made.';
