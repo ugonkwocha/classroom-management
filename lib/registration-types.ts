@@ -40,7 +40,7 @@ export type RegistrationView = {
   items: SelectionView[];
 };
 
-export type StaffRegistration = RegistrationView & {
+export type StaffRegistration = RegistrationView & import('./registration-follow-up-types').StaffReminders & {
   email: string;
   phone: string;
   lastSentAt: string | null;

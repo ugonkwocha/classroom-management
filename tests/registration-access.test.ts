@@ -3,6 +3,7 @@ import { NextRequest } from 'next/server';
 import { describe, expect, it, vi, beforeEach, beforeAll, afterAll } from 'vitest';
 import prisma from '@/lib/prisma';
 import { GET as deskGet, POST as deskPost } from '@/app/api/portal/admissions/registrations/route';
+import { GET as queueGet, POST as queuePost } from '@/app/api/portal/admissions/registrations/follow-ups/route';
 import { GET as parentGet, POST as parentPost } from '@/app/api/registration/route';
 import { GET as dashboard } from '@/app/api/portal/parent/dashboard/route';
 import { recordPurchase } from '@/lib/admission-purchase';
@@ -22,6 +23,8 @@ const request = (id = '', body?: object, cookie = '') => new NextRequest('http:/
   body: body && JSON.stringify(body),
 });
 const staff = (body: object) => deskPost(request('', body));
+const queue = (body: object) => queuePost(request('', body));
+const detail = async (id: string) => (await deskGet(request(id))).json();
 const parent = (body: object, cookie = '') => parentPost(request('', body, cookie));
 const show = (id: string, cookie = '') => parentGet(request(id, undefined, cookie));
 const send = (id: string) => staff({ action: 'send', id, confirmed: true });
@@ -91,12 +94,15 @@ describe.skipIf(process.env.FAMILY_INTEGRATION_TESTS !== '1')('registration acce
   it('blocks unauthorised roles and switches off both endpoints on main', async () => {
     mock.userId = '';
     expect((await deskGet(request())).status).toBe(401);
+    expect((await queueGet(request())).status).toBe(401);
     mock.userId = 'observer';
     mock.role = 'SUPERVISOR';
     expect((await staff(input())).status).toBe(403);
+    expect((await queue({ action: 'search' })).status).toBe(403);
     vi.stubEnv('COOLIFY_BRANCH', 'main');
     try {
       expect((await deskGet(request())).status).toBe(404);
+      expect((await queueGet(request())).status).toBe(404);
       expect((await show(randomUUID())).status).toBe(404);
     } finally { vi.stubEnv('COOLIFY_BRANCH', 'develop'); }
   });
@@ -203,6 +209,10 @@ describe.skipIf(process.env.FAMILY_INTEGRATION_TESTS !== '1')('registration acce
     await prisma.student.update({ where: { id: owner.studentId }, data: { familyId: owner.familyId } });
     await prisma.parentGuardian.update({ where: { id: owner.guardianId }, data: { isActive: false } });
     expect((await show(id)).status).toBe(403);
+    mock.role = 'CUSTOMER_SUPPORT';
+    mock.userId = 'officer';
+    expect(await detail(id)).toMatchObject({ restricted: true, reminders: [{ nextAt: null }] });
+    expect((await contact(id, 1, 'No response')).status).toBe(409);
   });
 
   it('restricts linking a confirmed purchase to Admin and switches to authorised family access without double counting', async () => {
@@ -228,6 +238,9 @@ describe.skipIf(process.env.FAMILY_INTEGRATION_TESTS !== '1')('registration acce
     expect((await staff(attach)).status).toBe(409);
     expect(await counts()).toEqual(before);
     expect((await show(id, cookie)).status).toBe(403);
+    const followUps = (await detail(id)).reminders[0];
+    expect(followUps.unpaid).toHaveLength(1);
+    expect(followUps.reported).toHaveLength(1);
     mock.role = 'PARENT';
     mock.userId = owner.userId;
     const rows = (await (await show(id)).json()).items;
@@ -236,5 +249,155 @@ describe.skipIf(process.env.FAMILY_INTEGRATION_TESTS !== '1')('registration acce
     const placed = await (await show(id)).json();
     expect(placed.items.some((i: any) => i.status === 'Placed')).toBe(true);
     expect(JSON.stringify(placed)).not.toContain('meetLink');
+  });
+
+  const contact = (id: string, revision: number, outcome: string, extra: object = {}) =>
+    queue({ action: 'contact', programId, revision, id, outcome, channel: 'WhatsApp', version: 0, ...extra });
+
+  it('shares promised dates across officers, rejects stale edits and keeps staff notes private', async () => {
+    const data = input();
+    const id = await create({ ...data, whatsapp: { sameAsPhone: true, number: '', countryCode: 'NG', consentFor: '+2348012345678' } });
+    const before = await counts();
+    const cookie = await signIn(id);
+    const original = await detail(id);
+    expect(original.whatsappNumber).toBe('+2348012345678');
+    const group = original.reminders[0];
+    expect(group.attempts).toBe(0);
+    expect(Date.parse(group.nextAt) - Date.parse(original.createdAt)).toBe(86400000);
+    expect(group.history).toHaveLength(0);
+    const future = new Date(Date.now() + 3 * 86400000).toISOString();
+    expect((await contact(id, 1, 'Payment promised')).status).toBe(400);
+    expect((await contact(id, 1, 'Call back', { nextAt: new Date(0).toISOString() })).status).toBe(400);
+    expect((await contact(id, 1, 'No response', { occurredAt: future })).status).toBe(400);
+    expect((await contact(id, 1, 'Payment promised', { nextAt: future, note: 'Internal Friday note' })).status).toBe(200);
+    mock.userId = 'second-officer';
+    expect((await contact(id, 1, 'No response')).status).toBe(409);
+    const search = await (await queue({ action: 'search', query: data.email, filter: 'scheduled' })).json();
+    expect(search.rows).toHaveLength(1);
+    expect(search.rows[0]).toMatchObject({ id, nextAt: future, unpaid: 2, reported: 1, lastContact: { outcome: 'Payment promised' } });
+    expect(search.counts).toMatchObject({ review: 1, all: 1, scheduled: 1, due: 0 });
+    expect(JSON.stringify(search)).not.toContain('Internal Friday note');
+    expect((await detail(id)).reminders[0].history[0].note).toBe('Internal Friday note');
+    expect((await contact(id, 2, 'Call back', { nextAt: future, channel: 'Phone' })).status).toBe(200);
+    expect((await prisma.registrationContactEvent.findMany({ where: { registrationId: id } })).map(e => e.staffId).sort())
+      .toEqual(['officer', 'second-officer']);
+    expect(await (await show(id, cookie)).text()).not.toMatch(/Internal Friday|officer|reminders|whatsappNumber|staffName/);
+    mock.role = 'PARENT';
+    expect((await queueGet(request())).status).toBe(403);
+    expect((await contact(id, 3, 'Closed', { note: 'Private' })).status).toBe(403);
+    expect(await counts()).toEqual(before);
+  });
+
+  it('closes on the third unsuccessful contact and reopens without removing history or changing access', async () => {
+    const data = input();
+    const id = await create(data);
+    const cookie = await signIn(id);
+    for (let revision = 1; revision <= 3; revision++) {
+      expect((await contact(id, revision, revision === 2 ? 'Unreachable' : 'No response')).status).toBe(200);
+    }
+    const result = (await detail(id)).reminders[0];
+    expect(result).toMatchObject({ attempts: 3, nextAt: null, closedReason: 'Unsuccessful attempt limit reached' });
+    expect((await contact(id, 4, 'No response')).status).toBe(409);
+    expect((await contact(id, 4, 'Reopened', { note: 'Back' })).status).toBe(409);
+    expect((await contact(id, 4, 'Reopened', { note: 'Parent returned', permission: true })).status).toBe(200);
+    const reset = (await detail(id)).reminders[0];
+    expect(reset).toMatchObject({ attempts: 0, closedReason: null });
+    expect(reset.history).toHaveLength(4);
+    expect((await contact(id, 5, 'Closed')).status).toBe(400);
+    expect((await contact(id, 5, 'Closed', { note: 'Family travelling' })).status).toBe(200);
+    expect((await show(id, cookie)).status).toBe(200);
+    expect((await staff({ action: 'revoke', id, revision: 6, confirmed: true })).status).toBe(200);
+    expect((await contact(id, 7, 'Reopened', { note: 'Test', permission: true })).status).toBe(409);
+  });
+
+  it('pauses only reported items, protects Admin review and never creates payment records', async () => {
+    const id = await create(input());
+    const before = await counts();
+    const group = (await detail(id)).reminders[0];
+    expect(group.reported).toHaveLength(1);
+    const [firstId, secondId] = group.unpaid;
+    const report = 'Transfer reported';
+    expect((await contact(id, 1, report, { selectionIds: ['unknown'] })).status).toBe(409);
+    expect((await contact(id, 1, report, { selectionIds: [firstId, firstId] })).status).toBe(409);
+    expect((await contact(id, 1, report, { selectionIds: [firstId] })).status).toBe(200);
+    expect((await detail(id)).reminders[0]).toMatchObject({ unpaid: [secondId], nextAt: group.nextAt });
+    expect((await contact(id, 2, report, { selectionIds: [secondId] })).status).toBe(200);
+    expect((await detail(id)).reminders[0].nextAt).toBeNull();
+    expect((await contact(id, 3, 'No response')).status).toBe(409);
+    const back = { selectionIds: [firstId, secondId], note: 'Parent corrected their report.' };
+    expect((await contact(id, 3, 'Return to unpaid', back)).status).toBe(403);
+    mock.role = 'ADMIN';
+    expect((await contact(id, 3, 'Return to unpaid', { ...back, note: '' })).status).toBe(400);
+    expect((await contact(id, 3, 'Return to unpaid', back)).status).toBe(200);
+    expect((await detail(id)).reminders[0]).toMatchObject({ unpaid: group.unpaid, reported: group.reported });
+    expect(await counts()).toEqual(before);
+  });
+
+  it('honours a stop across registrations and keeps repermission specific to the returning case', async () => {
+    const data = input();
+    const id = await create(data);
+    expect((await contact(id, 1, 'Stop contact')).status).toBe(200);
+    const other = input();
+    other.email = data.email;
+    other.learners.forEach(l => { l.lastName = 'Sibling'; });
+    const otherId = await create(other);
+    expect((await detail(otherId)).reminders[0]).toMatchObject({ stopped: true, nextAt: null });
+    expect((await contact(otherId, 1, 'Spoke with parent')).status).toBe(409);
+    expect((await contact(id, 2, 'Reopened', { permission: true, note: 'Parent agreed today' })).status).toBe(200);
+    expect((await detail(id)).reminders[0].stopped).toBe(false);
+    expect((await detail(otherId)).reminders[0].stopped).toBe(true);
+  });
+
+  it('keeps programmes independent and rejects simultaneous contact logs for one revision', async () => {
+    const data = input();
+    const programme = await prisma.program.findUniqueOrThrow({ where: { id: programId } });
+    const other = await prisma.program.create({ data: { type: programme.type, season: programme.season,
+      batches: 1, name: 'Second term', year: 2036, slots: ['Morning'], startDate: programme.startDate } });
+    const extra = await prisma.class.create({ data: { courseId, programId: other.id, programLevel: 'Demo', batch: 1,
+      slot: 'Morning', name: 'Second term class', schedule: 'Monday', capacity: 2, students: [] } });
+    data.learners[0].selections.push({ ...price, offerId: extra.id, alternatives: [] });
+    const id = await create(data);
+    const results = await Promise.all([contact(id, 1, 'No response'), contact(id, 1, 'No response')]);
+    expect(results.map(r => r.status).sort()).toEqual([200, 409]);
+    expect((await contact(id, 2, 'Message sent')).status).toBe(200);
+    const groups = (await detail(id)).reminders;
+    const primary = groups.find(g => g.policy.programId === programId);
+    expect(primary.history).toHaveLength(2);
+    expect(primary.attempts).toBe(1);
+    expect(groups.find(g => g.policy.programId === other.id)).toMatchObject({ attempts: 0, history: [], reported: [] });
+    const visible = await (await queue({ action: 'search', query: data.email, programId: other.id })).json();
+    expect(visible.rows).toMatchObject([{ id, unpaid: 1, reported: 0, programmes: ['Second term · 2036'] }]);
+    expect((await contact(id, 3, 'Transfer reported', { programId: other.id, selectionIds: primary.unpaid })).status).toBe(409);
+    expect((await contact(id, 3, 'Spoke with parent')).status).toBe(200);
+    expect((await detail(id)).reminders.find(g => g.policy.programId === programId).attempts).toBe(0);
+  });
+
+  it('reschedules open work by programme while preserving promises and previously closed cases', async () => {
+    const data = input();
+    const id = await create(data);
+    const promised = await create(input());
+    const exhausted = await create(input());
+    const when = new Date(Date.now() + 86400000).toISOString();
+    expect((await contact(promised, 1, 'Payment promised', { nextAt: when })).status).toBe(200);
+    expect((await contact(exhausted, 1, 'No response')).status).toBe(200);
+    await prisma.admissionRegistration.update({ where: { id }, data: { createdAt: new Date(Date.now() - 7200000) } });
+    const update = { action: 'policy', programId, intervalHours: 1, maxAttempts: 1, version: 0 };
+    expect((await queue(update)).status).toBe(403);
+    mock.role = 'ADMIN';
+    expect((await queue({ ...update, intervalHours: 0 })).status).toBe(400);
+    expect((await queue({ ...update, maxAttempts: 2.5 })).status).toBe(400);
+    expect((await queue(update)).status).toBe(200);
+    expect((await queue(update)).status).toBe(409);
+    const changed = await (await queue({ action: 'search', programId, filter: 'due', query: data.email })).json();
+    expect(changed.rows.map(r => r.id)).toEqual([id]);
+    expect((await detail(promised)).reminders[0].nextAt).toBe(when);
+    expect((await detail(exhausted)).reminders[0].nextAt).toBeNull();
+    expect((await contact(id, 1, 'No response')).status).toBe(409);
+    expect((await contact(id, 1, 'No response', { version: 1 })).status).toBe(200);
+    expect((await detail(id)).reminders[0].nextAt).toBeNull();
+    mock.role = 'SUPERADMIN';
+    expect((await queue({ ...update, version: 1, maxAttempts: 3, intervalHours: 24 })).status).toBe(200);
+    expect((await detail(exhausted)).reminders[0].nextAt).toBeNull();
+    expect((await detail(id)).reminders[0].nextAt).toBeNull();
   });
 });

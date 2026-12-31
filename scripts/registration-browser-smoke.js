@@ -10,7 +10,7 @@ module.exports = async function registrationSmoke({ support, admin, base, db, br
   assert.equal(process.env.EMAIL_PROVIDER, 'disabled');
   const button = (page, name) => page.getByRole('button', { name, exact: true });
   const checkWidth = async (page, label) => {
-    if (process.env.REVIEW_SCREENSHOTS === '1') await page.screenshot({ path: 'tmp/registration-qa/' + label + '.png', fullPage: true });
+    if (process.env.REVIEW_SCREENSHOTS === '1') await page.screenshot({ path: 'tmp/registration-qa/' + label + '.png', fullPage: true, animations: 'disabled' });
     assert.equal(await page.evaluate(() => document.body.scrollWidth <= innerWidth), true, label);
   };
   const counts = () => Promise.all([db.student.count(), db.family.count(), db.programEnrollment.count(), db.enrollmentPaymentRecord.count()]);
@@ -41,6 +41,27 @@ module.exports = async function registrationSmoke({ support, admin, base, db, br
   await checkWidth(support, 'registration-access');
   const row = await db.admissionRegistration.findFirstOrThrow({ where: { email } });
   assert.equal(row.lastSentAt, null);
+  assert.equal(await button(support, 'Follow-up settings').count(), 0);
+  await button(support, 'Log contact').click();
+  await support.getByRole('combobox', { name: 'Outcome' }).selectOption('Payment promised');
+  await support.getByLabel('Agreed follow-up (WAT)').fill(new Date(Date.now() + 172800000).toISOString().slice(0,16));
+  await support.getByLabel('Staff note (optional)').fill('Parent requested a reminder after Friday.');
+  await checkWidth(support, 'follow-up-mobile');
+  await button(support, 'Save contact').click();
+  await support.getByText('Contact saved.', { exact: true }).waitFor();
+  await button(support, 'All registrations').click();
+  await button(support, 'Scheduled 1').click();
+  await support.getByRole('button', { name: /Test Guardian.*Payment promised/ }).waitFor();
+  await checkWidth(support, 'follow-up-queue');
+  await support.getByRole('button', { name: /Test Guardian/ }).click();
+  await button(support, 'Close follow-up').click();
+  await support.getByLabel('Reason', { exact: true }).fill('Family paused their plans.');
+  await button(support, 'Confirm closure').click();
+  await button(support, 'Reopen follow-up').click();
+  await support.getByLabel(/The parent returned/).check();
+  await support.getByLabel('Reason', { exact: true }).fill('Parent contacted the academy again.');
+  await button(support, 'Confirm reopening').click();
+  await support.getByText('Follow-up reopened.', { exact: true }).waitFor();
   // Simulate delivery of a one-time email with a local-only fixture.
   const token = randomBytes(32).toString('base64url');
   await db.admissionRegistration.update({ where: { id: row.id }, data: {
@@ -63,6 +84,7 @@ module.exports = async function registrationSmoke({ support, admin, base, db, br
   await parent.getByText('Your selection was updated.').waitFor();
   await parent.reload();
   await parent.getByText(/Thursday, 10am/).waitFor();
+  assert.equal(await parent.getByText(/after Friday|Staff history|Log contact/).count(), 0);
   await checkWidth(parent, 'registration-parent');
   await button(parent, 'I’ve made the transfer').click();
   await button(parent, 'Yes, report transfer').click();
@@ -70,8 +92,18 @@ module.exports = async function registrationSmoke({ support, admin, base, db, br
   await checkWidth(parent, 'registration-reported');
   await admin.setViewportSize({ width: 1280, height: 900 });
   await admin.goto(base + '/admissions?view=registrations');
+  await button(admin, 'Follow-up settings').click();
+  await admin.getByLabel('Programme to configure').selectOption(group.programId);
+  await admin.getByLabel('Interval in hours').fill('48');
+  await button(admin, 'Save settings').click();
+  await admin.getByText('Settings saved.', { exact: true }).waitFor();
+  await checkWidth(admin, 'follow-up-settings');
+  await button(admin, 'Needs review 1').click();
   await admin.getByRole('button', { name: /Test Guardian/ }).click();
   await admin.getByText('Link confirmed purchase').waitFor();
+  await admin.getByText('Parent requested a reminder after Friday.').waitFor();
+  assert.equal(await button(admin, 'Log contact').count(), 0);
+  await button(admin, 'Return to unpaid').waitFor();
   await admin.getByText(/transfer is awaiting verification/).waitFor();
   await checkWidth(admin, 'registration-admin');
   admin.once('dialog', dialog => dialog.accept());

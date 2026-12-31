@@ -179,36 +179,61 @@ function approved(item: Item) {
 }
 
 export async function registrationView(tx: Tx, row: Registration): Promise<RegistrationView> {
-  const selections = row.learners.flatMap(l => l.selections);
-  const offers = await registrationOffers(tx, selections.flatMap(item => approved(item).map(o => o.id)));
-  const prices = await admissionPrices(tx);
-  const enrolments = !row.familyId ? [] : await tx.programEnrollment.findMany({
-    where: { student: { familyId: row.familyId }, studentId: { in: row.learners.flatMap(l => l.studentId ? [l.studentId] : []) }, status: { not: 'DROPPED' },
-      programId: { in: selections.map(i => i.programId) } },
-    select: { id: true, studentId: true, programId: true, batchNumber: true, originalBatchNumber: true,
-      paymentStatus: true, status: true, requestedCourseId: true, class: { select: { courseId: true } } },
-  });
-  const items = row.learners.flatMap(l => l.selections.map((s): SelectionView => {
-    const matches = enrolments.filter(e => e.studentId === l.studentId && e.programId === s.programId &&
-      (e.id === s.enrollmentId || (e.originalBatchNumber ?? e.batchNumber) === s.batch));
-    const e = matches.length === 1 ? matches[0] : null;
-    const eligible = offers.filter(o => o.programId === s.programId && o.batch === s.batch &&
-      approved(s).some(a => a.id === o.id && a.courseId === o.courseId && a.time === o.time));
-    const open = eligible.some(o => o.courseId === s.courseId && o.time === s.preferredTime) &&
-      prices.some(p => p.priceType === s.priceType && p.amount === s.quotedAmount);
-    let status: SelectionView['status'] = s.reportedAt ? 'Payment reported' : open ? 'Unpaid' : 'Check with Admissions';
-    if (matches.length || s.enrollmentId) {
-      status = 'Check with Admissions';
-      if (e && (s.enrollmentId ? s.enrollmentId === e.id : (e.class?.courseId ?? e.requestedCourseId) === s.courseId)
-        && ['CONFIRMED', 'COMPLETED'].includes(e.paymentStatus)) {
-        status = e.status === 'COMPLETED' ? 'Completed' : e.status === 'ASSIGNED' ? 'Placed' : 'Awaiting placement';
+  return (await registrationViews(tx, [row]))[0];
+}
+
+export type RegistrationSource = Pick<Registration, 'id' | 'guardianName' | 'guardianId' | 'familyId' | 'revision'> & {
+  learners: (Pick<Registration['learners'][number], 'studentId' | 'firstName' | 'lastName'> & { selections: Item[] })[];
+};
+
+// Share the same live payment and availability checks across the family view,
+// the staff detail and the queue, with one set of lookups per page of records.
+export async function registrationViews(tx: Tx, rows: RegistrationSource[]): Promise<RegistrationView[]> {
+  const learners = rows.flatMap(row => row.learners);
+  const selections = learners.flatMap(l => l.selections);
+  const offerIds = [...new Set(selections.flatMap(item => approved(item).map(o => o.id)))];
+  const studentIds = [...new Set(learners.flatMap(l => l.studentId ? [l.studentId] : []))];
+  const [offers, prices, enrolments] = await Promise.all([
+    registrationOffers(tx, offerIds), admissionPrices(tx),
+    tx.programEnrollment.findMany({
+      where: { studentId: { in: studentIds }, status: { not: 'DROPPED' },
+        programId: { in: [...new Set(selections.map(i => i.programId))] } },
+      select: { id: true, studentId: true, student: { select: { familyId: true } },
+        programId: true, batchNumber: true, originalBatchNumber: true,
+        paymentStatus: true, status: true, requestedCourseId: true, class: { select: { courseId: true } } },
+    }),
+  ]);
+  const byOffer = new Map(offers.map(o => [o.id, o]));
+  const byStudent = new Map<string, typeof enrolments>();
+  for (const e of enrolments) {
+    if (!byStudent.has(e.studentId)) byStudent.set(e.studentId, []);
+    byStudent.get(e.studentId).push(e);
+  }
+  return rows.map(row => {
+    const items = row.learners.flatMap(l => l.selections.map((s): SelectionView => {
+      const matches = (byStudent.get(l.studentId) || []).filter(e => row.familyId && e.student.familyId === row.familyId && e.programId === s.programId &&
+        (e.id === s.enrollmentId || (e.originalBatchNumber ?? e.batchNumber) === s.batch));
+      const e = matches.length === 1 ? matches[0] : null;
+      const eligible = approved(s).flatMap(a => {
+        const o = byOffer.get(a.id);
+        return o && o.programId === s.programId && o.batch === s.batch && a.courseId === o.courseId && a.time === o.time ? [o] : [];
+      });
+      const open = eligible.some(o => o.courseId === s.courseId && o.time === s.preferredTime) &&
+        prices.some(p => p.priceType === s.priceType && p.amount === s.quotedAmount);
+      let status: SelectionView['status'] = s.reportedAt ? 'Payment reported' : open ? 'Unpaid' : 'Check with Admissions';
+      if (matches.length || s.enrollmentId) {
+        status = 'Check with Admissions';
+        if (e && (s.enrollmentId ? s.enrollmentId === e.id : (e.class?.courseId ?? e.requestedCourseId) === s.courseId)
+          && ['CONFIRMED', 'COMPLETED'].includes(e.paymentStatus)) {
+          status = e.status === 'COMPLETED' ? 'Completed' : e.status === 'ASSIGNED' ? 'Placed' : 'Awaiting placement';
+        }
       }
-    }
-    return { id: s.id, learner: l.firstName + ' ' + l.lastName, programme: s.programName, batch: s.batch,
-      course: s.courseName, time: s.preferredTime, amount: s.quotedAmount, price: s.priceLabel, status,
-      alternatives: status === 'Unpaid' ? eligible.filter(o => o.courseId !== s.courseId || o.time !== s.preferredTime) : [] };
-  }));
-  return { id: row.id, name: row.guardianName, revision: row.revision, linked: !!row.guardianId, items };
+      return { id: s.id, learner: l.firstName + ' ' + l.lastName, programme: s.programName, batch: s.batch,
+        course: s.courseName, time: s.preferredTime, amount: s.quotedAmount, price: s.priceLabel, status,
+        alternatives: status === 'Unpaid' ? eligible.filter(o => o.courseId !== s.courseId || o.time !== s.preferredTime) : [] };
+    }));
+    return { id: row.id, name: row.guardianName, revision: row.revision, linked: !!row.guardianId, items };
+  });
 }
 
 export async function staffDetail(tx: Tx, row: Registration) {

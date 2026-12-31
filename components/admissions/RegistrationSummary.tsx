@@ -8,8 +8,8 @@ import { registrationTimeLabel, type RegistrationView, type SelectionView } from
 type Change = { action: 'report' | 'edit'; selectionId: string; offerId?: string };
 const primary = 'inline-flex min-h-11 items-center justify-center rounded-xl bg-blue-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50';
 
-export function RegistrationSummary({ data, onChange, busy }: {
-  data: RegistrationView; onChange?: (change: Change) => Promise<boolean>; busy?: boolean;
+export function RegistrationSummary({ data, onChange, busy, children }: {
+  data: RegistrationView; children?: React.ReactNode; onChange?: (change: Change) => Promise<boolean>; busy?: boolean;
 }) {
   const [edit, setEdit] = useState<{ item: SelectionView; mode: 'report' | 'edit' }>();
   const total = data.items.filter(i => i.status === 'Unpaid').reduce((sum, i) => sum + i.amount, 0);
@@ -22,6 +22,7 @@ export function RegistrationSummary({ data, onChange, busy }: {
         <strong className="text-2xl tabular-nums">{naira(total)}</strong></div>}
     </div>
     {total > 0 && <p className="text-sm leading-6 text-slate-600">Fees depend on the payment date. Unpaid selections do not reserve a place.</p>}
+    {children}
     {data.items.map(item => {
       const unpaid = item.status === 'Unpaid';
       const review = item.status === 'Payment reported' || item.status === 'Check with Admissions';

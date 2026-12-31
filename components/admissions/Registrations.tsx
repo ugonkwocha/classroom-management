@@ -2,16 +2,15 @@
 
 import { useState } from 'react';
 import useSWR from 'swr';
-import { FiArrowLeft, FiChevronRight, FiFileText, FiPlus, FiRefreshCw } from 'react-icons/fi';
+import { FiArrowLeft, FiPlus, FiRefreshCw } from 'react-icons/fi';
 import { actionStyle, card, inputStyle, workspaceRequest } from '@/components/OperationalWorkspace';
 import { registrationDesk, type StaffRegistration } from '@/lib/registration-types';
 import { RegistrationSummary } from './RegistrationSummary';
+import FollowUpQueue, { initialFilters } from './RegistrationQueue';
+import { RegistrationContact } from './RegistrationContact';
+import { wat as date } from '@/lib/registration-follow-up-types';
 import RegistrationForm from './RegistrationForm';
 
-type Row = { id: string; name: string; state: string; createdAt: string; learners: number };
-const date = (value: string) => new Date(value).toLocaleString('en-GB', {
-  day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lagos',
-}) + ' WAT';
 const link = 'inline-flex items-center gap-2 min-h-10 text-sm font-bold text-blue-700 disabled:opacity-50';
 
 function RegistrationDetails({ data, admin, refresh }: {
@@ -35,11 +34,14 @@ function RegistrationDetails({ data, admin, refresh }: {
   }
 
   return <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(18rem,1fr)]">
-    <RegistrationSummary data={data} />
+    <RegistrationSummary data={data}>
+      <p className="break-words text-sm font-semibold">{data.email} · {data.phone}</p>
+      {data.reminders.map(group => <RegistrationContact key={group.policy.programId} data={data} group={group} admin={admin} refresh={refresh}/>)}
+    </RegistrationSummary>
     <aside className="min-w-0 space-y-4 text-sm">
       <section className={card + ' space-y-3'}>
         <h3 className="text-base font-bold">Parent access</h3>
-        <p className="break-all">{data.email}<br/>{data.phone}</p>
+        <p className="break-all">{data.email}</p>
         {data.revoked ? <p className="font-bold text-slate-600">Access closed</p> : data.linked ?
           <p className="rounded-xl bg-blue-50 p-3 text-blue-950">{data.held ? 'Check the primary guardian’s portal access in Families before continuing.' :
             'Returning family · The primary guardian can open this registration from the family dashboard.'}</p> :
@@ -75,38 +77,25 @@ function RegistrationDetails({ data, admin, refresh }: {
 
 export default function Registrations({ admin, userId }: { admin: boolean; userId: string }) {
   const [view, setView] = useState('');
-  const [offset, setOffset] = useState(0);
-  const suffix = view === 'new' ? '?options=1' : view ? '?id=' + encodeURIComponent(view) : '?offset=' + offset;
-  const { data, error, mutate, isValidating } = useSWR(['registration-desk', userId, suffix],
-    () => workspaceRequest(registrationDesk + suffix), { revalidateOnFocus: view !== 'new', shouldRetryOnError: false, dedupingInterval: 0 });
+  const [filters, setFilters] = useState(initialFilters);
+  const suffix = view === 'new' ? '?options=1' : view ? '?id=' + encodeURIComponent(view) : '';
+  const { data, error, mutate, isValidating } = useSWR(view ? ['registration-desk', userId, suffix] : null,
+    () => workspaceRequest(registrationDesk + suffix), { revalidateOnFocus: view !== 'new', refreshInterval: view === 'new' ? 0 : 60000, shouldRetryOnError: false, dedupingInterval: 0 });
   return <div className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
       {view ? <button className={link} onClick={() => setView('')}><FiArrowLeft />All registrations</button> :
         <div><h2 className="text-xl font-bold">Registrations</h2>
-          <p className="mt-1 text-sm text-slate-600">Record course choices before enrolment. Unpaid registrations reserve no places.</p></div>}
+          <p className="mt-1 text-sm text-slate-600">Track shared follow-ups and reported transfers. Unpaid registrations reserve no places.</p></div>}
       <div className="flex items-center gap-4">
-        {view !== 'new' && <button className={link} disabled={isValidating} onClick={() => mutate()}><FiRefreshCw />Refresh</button>}
+        {view && view !== 'new' && <button className={link} disabled={isValidating} onClick={() => mutate()}><FiRefreshCw />Refresh</button>}
         {!view && <button className={actionStyle + ' inline-flex items-center gap-2'} onClick={() => setView('new')}><FiPlus/>New registration</button>}
       </div>
     </div>
-    {error ? <p className={card} role="alert">{error.message} <button className={link} onClick={() => mutate()}>Retry</button></p> :
+    {!view ? <FollowUpQueue admin={admin} userId={userId} filters={filters} change={setFilters}
+      open={id => { setView(id); window.scrollTo(0,0); }}/> :
+      error ? <p className={card} role="alert">{error.message} <button className={link} onClick={() => mutate()}>Retry</button></p> :
       !data ? <p role="status" className={card}>Opening registrations…</p> :
-      view === 'new' ? <RegistrationForm options={data} saved={id => { setOffset(0); setView(id); window.scrollTo(0,0); }} /> :
-      view ? <RegistrationDetails data={data} admin={admin} refresh={mutate} /> :
-        <section className="divide-y overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-          {!data.rows.length && <div className="space-y-2 p-10 text-center">
-            <FiFileText className="mx-auto h-8 w-8 text-blue-700" />
-            <h3 className="font-bold">No registrations yet</h3>
-            <p className="text-sm text-slate-600">Start with a new or returning guardian’s email.</p></div>}
-          {data.rows.map((r: Row) => <button key={r.id} onClick={() => setView(r.id)}
-            className="flex w-full items-center gap-3 p-4 text-left text-sm hover:bg-blue-50 sm:px-6">
-            <div className="min-w-0 flex-1"><p className="break-words font-bold">{r.name}</p>
-              <p className="mt-1 text-xs text-slate-600">{r.learners} {r.learners === 1 ? 'learner' : 'learners'} · {date(r.createdAt)}</p></div>
-            <span className="rounded-lg bg-slate-100 px-2 py-1 text-xs font-semibold">{r.state}</span>
-            <FiChevronRight className="shrink-0 text-blue-700" /></button>)}
-          {(!!offset || data.more) && <div className="flex justify-between px-4">
-            <button className={link} disabled={!offset} onClick={() => setOffset(offset - 20)}>Previous</button>
-            <button className={link} disabled={!data.more} onClick={() => setOffset(offset + 20)}>Next</button></div>}
-        </section>}
+      view === 'new' ? <RegistrationForm options={data} saved={id => { setFilters(initialFilters); setView(id); window.scrollTo(0,0); }} /> :
+      <RegistrationDetails key={view} data={data} admin={admin} refresh={mutate} />}
   </div>;
 }

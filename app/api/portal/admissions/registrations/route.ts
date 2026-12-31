@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server';
+import { registrationQueue, staffReminders } from '@/lib/registration-follow-ups';
 import prisma from '@/lib/prisma';
 import { admissionPrices } from '@/lib/admission-purchase';
 import { attachPurchase, auditRegistration, createRegistration, ensure, lookupGuardian, registrationOffers, staffDetail } from '@/lib/admission-registration';
@@ -13,19 +14,12 @@ export async function GET(req: NextRequest) {
       return json({ offers, prices });
     }
     const id = params.get('id');
-    if (id) return json(await staffDetail(prisma, await registrationRecord(prisma, id)));
-    const offset = Number(params.get('offset') || 0);
-    ensure(Number.isSafeInteger(offset) && offset >= 0 && offset < 100000, 'Invalid page.', 400);
-    const rows = await prisma.admissionRegistration.findMany({
-      select: { id: true, guardianName: true, createdAt: true, revokedAt: true, guardianId: true,
-        verifiedAt: true, lastSentAt: true, _count: { select: { learners: true } } },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: offset, take: 21,
-    });
-    return json({ more: rows.length > 20, rows: rows.slice(0,20).map(r => ({
-      id: r.id, name: r.guardianName, learners: r._count.learners, createdAt: r.createdAt,
-      state: r.revokedAt ? 'Access closed' : r.guardianId ? 'Returning family' : r.verifiedAt ? 'Email verified' :
-        r.lastSentAt ? 'Link sent' : 'Saved',
-    })) });
+    if (id) {
+      const row = await registrationRecord(prisma, id);
+      const detail = await staffDetail(prisma, row);
+      return json({ ...detail, ...await staffReminders(prisma, row, detail) });
+    }
+    return json(await registrationQueue(prisma, { offset: Number(params.get('offset') || 0) }));
   });
 }
 

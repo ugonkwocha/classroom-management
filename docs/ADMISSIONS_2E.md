@@ -1,6 +1,18 @@
 # Admissions 2E · Registration and family access
 
-**2E.2A covers registration records and access on staging.** Later sections describe the agreed roadmap. Production and the current WordPress registration and thank-you pages stay unchanged.
+**2E.2A covers registration records and access. 2E.2B adds shared follow-ups on staging.** Later sections describe the agreed roadmap. Production and the current WordPress registration and thank-you pages stay unchanged.
+
+## Try 2E.2B on staging
+
+Open [Admissions → Registrations](https://staging.9jacodekids.com/admissions?view=registrations). Use a fictional registration and an inbox you control. Saving a contact or changing a reminder never sends a message.
+
+1. **Find a family.** Search for a guardian, learner, phone or email. Filter by programme. Each registration has one row across siblings and batches. **Due now** puts the oldest outstanding reminder first. **Scheduled** shows future reminders. **Needs review** includes reported transfers, changed offers and family details that need checking. A family can appear in more than one filter. **Paid** shows registrations with all selections confirmed. **Closed** keeps previous cases accessible to staff.
+2. **Hand over a conversation.** Check the last contact and staff history before following up on the shared WhatsApp number. Where a WhatsApp preference is available, copying a draft does not send or log anything. Confirm permission for this conversation. Choose **Log contact**, the channel, actual time and outcome. Try **Payment promised** and enter the agreed follow-up in West Africa Time. Another officer should see the same note, staff name and reminder after refresh. Parents cannot see these notes.
+3. **Check reminders.** Admin and Super-admin can open **Follow-up settings** and select a programme. The starting interval is 24 hours. It applies after registration and after an attempt unless staff agree a specific date. Only **No response** and **Unreachable** count toward the default three consecutive unsuccessful attempts. A conversation resets the count. The last attempt closes reminders. Lowering the limit closes cases already at the new limit. Raising it leaves closed cases closed. The open queue refreshes every minute. Reminders appear in Admissions only.
+4. **Record a transfer.** Use **Report transfer** to select the covered learners and batches. The same review applies if a parent reported a transfer or staff recorded one during intake. Check that only the remaining unpaid items are followed up. Admin checks the bank and handles the paid invoice as usual. **Return to unpaid** requires Admin or Super-admin and a reason. Never use this for confirmed selections.
+5. **End or resume follow-ups.** **Close follow-up** needs a reason and preserves parent access. **Stop contact** suppresses reminders on current and future registrations using that guardian email. When a parent returns, Support can choose **Reopen follow-up**, confirm permission and record the reason. This resets attempts for that programme on this registration only. **Close registration access** separately ends registration access and is permanent for that record.
+
+Follow-ups use CMS registrations, including earlier ones. WordPress intake, email notifications and WhatsApp conversations continue through their existing channels. No automated outreach, payment confirmation, enrolment, placement or seat reservation takes place in the queue.
 
 ## Try 2E.2A on staging
 
@@ -15,7 +27,7 @@ Use a fictional family and an inbox you control. Registrations are visible to Ad
 
 **Optional Admin check.** For a new prospect who now has a confirmed CMS purchase, use **Link confirmed purchase** with its internal PUR reference. All the allocations must match. The action ends registration-only access and uses the approved family portal relationship. It does not create a payment or send a class email. Check that an unpaid sibling is still unpaid. Existing enrolled learners continue to get class details through the regular placement workflow.
 
-This stage uses available group classes and current CMS rates as reviewed estimates. The shared follow-up queue (2E.2B), automatic pricing, eligibility and capacity rules (2E.2C), and cross-batch invoice matching (2E.2D) come next. The custom public WordPress form follows those stages. Keep using the existing live intake until the pilot.
+These stages use available group classes and current CMS rates as reviewed estimates. Automatic pricing, eligibility and capacity rules (2E.2C) and cross-batch invoice matching (2E.2D) come next. The custom public WordPress form follows those stages. Keep using the existing live intake until the pilot.
 
 ## What a parent can do
 

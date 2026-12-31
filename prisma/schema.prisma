@@ -318,6 +318,7 @@ model Program {
   classes                             Class[]
   enrollments                         ProgramEnrollment[]
   batchSchedules                      ProgramBatchSchedule[]
+  followUpPolicy                      RegistrationFollowUpPolicy?
   fluentFormMappings                  FluentFormMapping[]
   confirmedRegistrationImports        ConfirmedRegistrationImport[]
   confirmedRegistrationImportChildren ConfirmedRegistrationImportChild[]
@@ -686,10 +687,61 @@ model AdmissionRegistration {
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
   learners       RegistrationLearner[]
+  followUps      RegistrationFollowUp[]
 
   @@index([guardianId, createdAt])
   @@index([email])
   @@index([createdAt, id])
+}
+
+model RegistrationFollowUpPolicy {
+  programId     String  @id
+  program       Program @relation(fields: [programId], references: [id], onDelete: Cascade)
+  intervalHours Int
+  maxAttempts   Int
+  version       Int     @default(1)
+}
+
+// A missing row uses the registration timestamp and the programme defaults.
+model RegistrationFollowUp {
+  registrationId String
+  registration   AdmissionRegistration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+  programId      String
+  attempts       Int       @default(0)
+  anchorAt       DateTime?
+  nextAt         DateTime?
+  closedReason   String?
+  resumedAt      DateTime?
+  events         RegistrationContactEvent[]
+
+  @@id([registrationId, programId])
+  @@index([programId, closedReason, attempts])
+}
+
+model RegistrationContactEvent {
+  id             String   @id @default(cuid())
+  registrationId String
+  programId      String
+  followUp       RegistrationFollowUp @relation(fields: [registrationId, programId], references: [registrationId, programId], onDelete: Cascade)
+  staffId        String
+  staffName      String
+  channel        String?
+  outcome        String
+  note           String?
+  selectionIds   String[]
+  occurredAt     DateTime
+  recordedAt     DateTime @default(now())
+  nextAt         DateTime?
+  attempts       Int
+  closedReason   String?
+
+  @@index([registrationId, programId, recordedAt])
+}
+
+// A later registration must not restart reminders after an opt-out.
+model RegistrationContactStop {
+  email      String   @id
+  stoppedAt  DateTime
 }
 
 model RegistrationLearner {
