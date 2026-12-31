@@ -25,7 +25,7 @@ export const queueLabels = {
 export type QueueFilter = keyof typeof queueLabels;
 export type QueueRow = {
   id: string; name: string; learners: number; createdAt: string; state: string;
-  programmes: string[]; flags: QueueFilter[]; unpaid: number; reported: number; nextAt: string | null;
+  programmes: string[]; nextAction: string; flags: QueueFilter[]; unpaid: number; reported: number; nextAt: string | null;
   lastContact?: ContactEntry; reason?: string; restricted: boolean;
 };
 export type RegistrationQueue = {

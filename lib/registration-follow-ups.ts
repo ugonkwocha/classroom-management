@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import {
   ensure, registrationViews, type RegistrationSource, type Tx, type Registration,
 } from './admission-registration';
+import { nextAction } from './registration-guidance';
 import { parseContactNumber } from './phone-number';
 import { whatsappSelect, type WhatsAppPreference } from './whatsapp';
 import {
@@ -102,7 +103,10 @@ function queueRow(row: Source, { reminders, restricted }: StaffReminders, progra
   if (flags.length === 1) flags.push('paid');
   const lastContact = groups.flatMap(g => g.lastContact ? [g.lastContact] : [])
     .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))[0];
-  return { id: row.id, name: row.guardianName, learners: row.learners.length, createdAt: row.createdAt.toISOString(),
+  const first = groups.filter(g => g.nextAt).sort((a,b) => a.nextAt.localeCompare(b.nextAt))[0] ||
+    groups.find(g => g.review.length || g.reported.length) || groups.find(g => g.closedReason && g.unpaid.length) || groups[0];
+  return { nextAction: first ? nextAction(first, !!row.revokedAt, restricted).title : 'Check the registration',
+    id: row.id, name: row.guardianName, learners: row.learners.length, createdAt: row.createdAt.toISOString(),
     state: row.revokedAt ? 'Access closed' : row.guardianId ? 'Returning family' : row.verifiedAt ? 'Email verified' :
       row.lastSentAt ? 'Link sent' : 'Saved',
     programmes: groups.map(g => g.policy.name), flags, reported, unpaid, restricted, lastContact,

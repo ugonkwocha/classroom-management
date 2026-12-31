@@ -66,33 +66,33 @@ function timestamp(raw: string) {
 export async function recordContact(tx: Tx, actor: Actor, row: Registration, body: ContactInput) {
   const { programId, outcome } = body;
   ensure(!row.revokedAt && row.revision === body.revision, stale);
-  ensure([...contactOutcomes, ...reviewOutcomes].includes(outcome), 'Choose a contact outcome.', 400);
+  ensure([...contactOutcomes, ...reviewOutcomes].includes(outcome), 'Choose what happened.', 400);
   const release = outcome === 'Return to unpaid';
   const report = outcome === 'Transfer reported';
   const reopen = outcome === 'Reopened';
   const stop = outcome === 'Stop contact';
   const manualClose = outcome === 'Closed';
-  ensure(!release || isAdmin(actor), 'Only Admin may return a transfer to unpaid.', 403);
+  ensure(!release || isAdmin(actor), 'Only Admin can mark a reported payment as unpaid.', 403);
   const view = await registrationView(tx, row);
   const { reminders, restricted } = await staffReminders(tx, row, view);
   const group = reminders.find(g => g.policy.programId === programId);
   ensure(group && group.policy.version === body.version, stale);
-  ensure(!restricted || stop, 'Review the guardian and learners in Families first.');
+  ensure(!restricted || stop, 'Check the parent and children in Families first.');
   const note = body.note ? field(typeof body.note === 'string' ? body.note.replace(/[\r\n]+/g, ' ') : body.note, 'the staff note', 500) : null;
-  if (manualClose || reopen || release) ensure(note, 'Add the reason to the staff note.', 400);
+  if (manualClose || reopen || release) ensure(note, 'Enter a reason.', 400);
   if (reopen) {
     ensure(group.closedReason && group.unpaid.length && body.permission === true, 'Confirm the parent asked to resume follow-ups.');
   } else if (!report && !release && !stop) {
-    ensure(group.nextAt, 'There are no open, unpaid choices to follow up.');
+    ensure(group.nextAt, 'No unpaid classes need a follow-up.');
   }
   const contact = !manualClose && !reopen && !release;
   const channel = contact ? field(body.channel, 'contact channel', 30) : null;
-  ensure(!contact || contactChannels.some(c => c === channel), 'Choose a contact channel.', 400);
+  ensure(!contact || contactChannels.some(c => c === channel), 'Choose how you spoke to the parent.', 400);
   const now = new Date();
   const occurredAt = contact && body.occurredAt ? timestamp(body.occurredAt) : now;
   const last = group.lastContact?.occurredAt || row.createdAt.toISOString();
   ensure(occurredAt <= now && occurredAt.getTime() >= Math.floor(Date.parse(last) / 60000) * 60000,
-    'Use a contact time between the last contact or registration and now.', 400);
+    'Enter a time after registration or the last follow-up, up to the current time.', 400);
   const scheduled = outcome === 'Payment promised' || outcome === 'Call back';
   const requested = body.nextAt ? timestamp(body.nextAt) : null;
   ensure(!scheduled || requested, 'Schedule the agreed follow-up time.', 400);
@@ -112,7 +112,7 @@ export async function recordContact(tx: Tx, actor: Actor, row: Registration, bod
   if (payment) {
     const allowed = release ? group.reported : group.unpaid;
     ensure(Array.isArray(selectionIds) && selectionIds.length && new Set(selectionIds).size === selectionIds.length &&
-      selectionIds.every(id => allowed.includes(id)), 'Choose only eligible items for this transfer.');
+      selectionIds.every(id => allowed.includes(id)), 'Check which classes this payment covers.');
   }
   // Take the same optimistic lock as a parent edit, purchase match or revocation.
   const lock = await tx.admissionRegistration.updateMany({

@@ -5,7 +5,8 @@ import useSWR from 'swr';
 import { FiArrowLeft, FiPlus, FiRefreshCw } from 'react-icons/fi';
 import { actionStyle, card, inputStyle, workspaceRequest } from '@/components/OperationalWorkspace';
 import { registrationDesk, type StaffRegistration } from '@/lib/registration-types';
-import { RegistrationSummary } from './RegistrationSummary';
+import RegistrationOverview from './RegistrationOverview';
+import { followUpLabel } from '@/lib/registration-guidance';
 import FollowUpQueue, { initialFilters } from './RegistrationQueue';
 import { RegistrationContact } from './RegistrationContact';
 import { wat as date } from '@/lib/registration-follow-up-types';
@@ -33,14 +34,10 @@ function RegistrationDetails({ data, admin, refresh }: {
     finally { setBusy(false); }
   }
 
-  return <div className={data.isExample ? 'max-w-4xl' : 'grid items-start gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(18rem,1fr)]'}>
-    <RegistrationSummary data={data}>
-      <p className="break-words text-sm font-semibold">{data.email} · {data.phone}
-        {data.isExample && <span className="ml-2 inline-block rounded bg-slate-100 px-2 py-1 text-xs text-slate-600">Example family</span>}
-      </p>
-      {data.reminders.map(group => <RegistrationContact key={group.policy.programId} data={data} group={group} admin={admin} refresh={refresh}/>)}
-    </RegistrationSummary>
-    {!data.isExample && <aside className="min-w-0 space-y-4 text-sm">
+  return <div className="max-w-6xl space-y-4">
+    <RegistrationOverview data={data}/>
+    {data.reminders.map(group => <RegistrationContact key={group.policy.programId} data={data} group={group} admin={admin} refresh={refresh}/>)}
+    {!data.isExample && <aside className="grid min-w-0 items-start gap-4 text-sm lg:grid-cols-2">
       <section className={card + ' space-y-3'}>
         <h3 className="text-base font-bold">Parent access</h3>
         <p className="break-all">{data.email}</p>
@@ -63,14 +60,14 @@ function RegistrationDetails({ data, admin, refresh }: {
           e.preventDefault();
           apply('attach', String(new FormData(e.currentTarget).get('reference')));
         }}>
-          <p>Use an existing CMS purchase for this family. Check the learners, courses and batches first. Linking does not create a payment or place a learner.</p>
+          <p>Use an existing CMS purchase for this family. Check the children, courses and batches first. Linking does not create a payment or place a child.</p>
           <label className="block font-semibold">Purchase reference<input name="reference" required placeholder="PUR-…" className={inputStyle + ' mt-1'} /></label>
           <button disabled={busy} className={actionStyle}>Link purchase</button>
         </form>
       </details>}
       <section className={card}>
         <h3 className="mb-2 font-bold">Recent activity</h3>
-        <ol className="divide-y">{data.history.map((h,i) => <li key={i} className="py-2">{h.action}
+        <ol className="divide-y">{data.history.map((h,i) => <li key={i} className="py-2">{followUpLabel(h.action)}
           <p className="text-xs text-slate-600">{date(h.createdAt)}</p></li>)}</ol>
       </section>
     </aside>}
@@ -84,10 +81,10 @@ export default function Registrations({ admin, userId }: { admin: boolean; userI
   const { data, error, mutate, isValidating } = useSWR(view ? ['registration-desk', userId, suffix] : null,
     () => workspaceRequest(registrationDesk + suffix), { revalidateOnFocus: view !== 'new', refreshInterval: view === 'new' ? 0 : 60000, shouldRetryOnError: false, dedupingInterval: 0 });
   return <div className="space-y-4">
-    <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className={'flex flex-wrap items-center justify-between gap-3' + (view ? ' max-w-6xl' : '')}>
       {view ? <button className={link} onClick={() => setView('')}><FiArrowLeft />All registrations</button> :
         <div><h2 className="text-xl font-bold">Registrations</h2>
-          <p className="mt-1 text-sm text-slate-600">Track shared follow-ups and reported transfers. Unpaid registrations reserve no places.</p></div>}
+          <p className="mt-1 text-sm text-slate-600">Start with Due now. Open a family to see their classes, payment status and next action.</p></div>}
       <div className="flex items-center gap-4">
         {view && view !== 'new' && <button className={link} disabled={isValidating} onClick={() => mutate()}><FiRefreshCw />Refresh</button>}
         {!view && <button className={actionStyle + ' inline-flex items-center gap-2'} onClick={() => setView('new')}><FiPlus/>New registration</button>}

@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { FiChevronRight, FiClock, FiRefreshCw, FiSearch, FiSettings } from 'react-icons/fi';
 import useSWR from 'swr';
+import { followUpLabel } from '@/lib/registration-guidance';
 import { actionStyle, card, inputStyle, workspaceRequest } from '@/components/OperationalWorkspace';
 import {
   followUpPath, queueLabels, wat, type Policy, type QueueFilter, type RegistrationQueue, type QueueRow,
@@ -47,7 +48,7 @@ function ReminderSettings({ programmes, initial, refresh }: {
     }}>
       <label className="font-semibold">Interval in hours<input required name="hours" type="number" min={1} max={720}
         defaultValue={policy.intervalHours} className={inputStyle + ' mt-1 block'}/></label>
-      <label className="font-semibold">Unsuccessful attempt limit<input required name="limit" type="number" min={1} max={30}
+      <label className="font-semibold">Maximum unanswered follow-ups<input required name="limit" type="number" min={1} max={30}
         defaultValue={policy.maxAttempts} className={inputStyle + ' mt-1 block'}/></label>
       <button className={actionStyle} disabled={busy}>Save settings</button>
     </form>}
@@ -59,22 +60,24 @@ function RegistrationLine({ row, open }: { row: QueueRow; open: (id: string) => 
   const last = row.lastContact;
   return <button onClick={() => open(row.id)} className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-4 text-left text-sm hover:bg-blue-50 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] md:px-5">
     <div className="space-y-1 break-words">
+      <p className="text-xs font-semibold text-slate-600 md:sr-only">Parent / Guardian</p>
       <p className="text-base font-bold text-[#092952]">{row.name}</p>
       <p>{row.programmes.join(' / ')}</p>
-      <p className="text-xs text-slate-600">{row.learners} {row.learners === 1 ? 'learner' : 'learners'} · {row.state}</p>
+      <p className="text-xs text-slate-600">{row.learners} {row.learners === 1 ? 'child' : 'children'}{row.state !== 'Saved' && ' · ' + row.state}</p>
     </div>
     <div className="col-start-1 space-y-1 break-words text-slate-600 md:col-auto">
-      <p className="text-xs font-semibold uppercase tracking-wide md:hidden">Last contact</p>
-      {last ? <><p className="font-semibold text-slate-900">{last.outcome} · {last.channel}</p>
+      <p className="text-xs font-semibold uppercase tracking-wide md:hidden">Last follow-up</p>
+      {last ? <><p className="font-semibold text-slate-900">{followUpLabel(last.outcome)} · {last.channel}</p>
         <p>{last.staffName}</p><p className="text-xs">{wat(last.occurredAt)}</p></> :
-        <><p>No contact logged</p><p className="text-xs">Saved {wat(row.createdAt)}</p></>}
+        <><p>No follow-up recorded</p><p className="text-xs">Registered {wat(row.createdAt)}</p></>}
     </div>
     <div className="col-start-1 space-y-1 break-words md:col-auto">
+      <p className="text-xs font-semibold text-slate-600 md:hidden">Next action</p>
       <div className="flex flex-wrap gap-1">{row.flags.filter(f => f !== 'all').map(f =>
         <span key={f} className={'rounded-lg px-2 py-1 text-xs font-bold ' + colours[f]}>{queueLabels[f]}</span>)}</div>
-      {row.nextAt && <p className="flex items-center gap-1 text-sm font-semibold"><FiClock className="shrink-0"/>{wat(row.nextAt)}</p>}
-      <p className="text-xs text-slate-600">{[row.unpaid && row.unpaid + ' unpaid', row.reported && row.reported + ' reported',
-        row.restricted && 'Check family details', row.reason].filter(Boolean).join(' · ')}</p>
+      <p className="font-semibold text-[#092952]">{row.nextAction}</p>
+      {row.nextAt && <p className="flex items-center gap-1 text-xs text-slate-600"><FiClock className="shrink-0"/>{wat(row.nextAt)}</p>}
+      {!!row.reported && !!row.unpaid && <p className="text-xs text-slate-600">{row.unpaid} unpaid · {row.reported} awaiting verification</p>}
     </div>
     <FiChevronRight className="col-start-2 row-start-1 h-5 w-5 text-blue-700 md:col-start-4" />
   </button>;
@@ -92,7 +95,7 @@ export default function FollowUpQueue({ admin, userId, filters, change, open }: 
   return <div className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
       <form className="flex min-w-0 flex-grow gap-2 md:max-w-md" onSubmit={e => { e.preventDefault(); apply({ query: query.trim() }); }}>
-        <input type="search" aria-label="Search registrations" placeholder="Guardian, learner, phone or email" maxLength={100}
+        <input type="search" aria-label="Search registrations" placeholder="Parent, child, phone or email" maxLength={100}
           className={inputStyle} value={query} onChange={e => setQuery(e.target.value)}/>
         <button aria-label="Search" className="rounded-xl border bg-white px-3 text-blue-700"><FiSearch/></button>
       </form>
@@ -119,7 +122,7 @@ export default function FollowUpQueue({ admin, userId, filters, change, open }: 
             </button>)}
           </div>
           {data.rows.length ? <div className="hidden grid-cols-[1fr_1fr_1fr_1.25rem] gap-3 bg-slate-50 px-5 py-3 text-xs font-bold uppercase tracking-wide text-slate-600 md:grid">
-            <span>Registration</span><span>Last contact</span><span>Follow-up</span>
+            <span>Parent / Guardian</span><span>Last follow-up</span><span>Next action</span>
           </div> : <div className="p-8 text-center"><h3 className="font-bold">{data.counts.all || filters.query || filters.programId ?
             'No registrations in this view' : 'No registrations yet'}</h3>
             <p className="mt-1 text-sm text-slate-600">Choose another filter or start a new registration.</p></div>}
@@ -128,7 +131,7 @@ export default function FollowUpQueue({ admin, userId, filters, change, open }: 
             <button className={link} disabled={!filters.offset} onClick={() => apply({ offset: filters.offset - 20 })}>Previous</button>
             <button className={link} disabled={!data.more} onClick={() => apply({ offset: filters.offset + 20 })}>Next</button></div>}
         </section>
-        <p className="text-xs text-slate-600">Times are in West Africa Time. A family can have unpaid choices and a transfer under review at the same time.</p>
+        <p className="text-xs text-slate-600">Times are in West Africa Time. A family may have both unpaid classes and a payment awaiting verification.</p>
       </>}
   </div>;
 }

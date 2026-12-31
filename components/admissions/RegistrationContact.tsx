@@ -1,8 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import { FiClock, FiMessageCircle } from 'react-icons/fi';
+import { FiClock, FiMessageCircle, FiCheckCircle, FiCalendar, FiChevronDown, FiAlertCircle, FiPauseCircle } from 'react-icons/fi';
 import { actionStyle, card, inputStyle, workspaceRequest } from '@/components/OperationalWorkspace';
+import { nextAction, followUpLabel } from '@/lib/registration-guidance';
 import { type StaffRegistration } from '@/lib/registration-types';
 import {
   contactChannels, contactOutcomes, followUpPath, itemLabel, wat, watInput, type Outcome, type Reminder,
@@ -10,21 +11,28 @@ import {
 
 const link = 'inline-flex min-h-10 items-center gap-1.5 text-sm font-bold text-blue-700 disabled:opacity-50';
 const input = inputStyle + ' mt-1 block font-normal';
+const tones = {
+  due: ['bg-amber-50 text-amber-950', FiClock],
+  scheduled: ['bg-blue-50 text-blue-950', FiCalendar],
+  review: ['bg-violet-50 text-violet-950', FiAlertCircle],
+  closed: ['bg-slate-100 text-slate-800', FiPauseCircle],
+  paid: ['bg-emerald-50 text-emerald-950', FiCheckCircle],
+} as const;
 const draft = 'Hello, this is 9jacodekids Academy. We’re following up on your registration. Would you like any help with the next steps?';
 const iso = (value: FormDataEntryValue) => value ? new Date(value + ':00+01:00').toISOString() : undefined;
 
 function ContactHistory({ group, data }: { group: Reminder; data: StaffRegistration }) {
   return <section className="space-y-2 border-t pt-3">
-    <h4 className="text-sm font-bold">Staff history · {group.history.length}</h4>
-    {!group.history.length && <p className="text-slate-600">No staff follow-ups recorded yet.</p>}
+    <h4 className="text-sm font-bold">Follow-up history · {group.history.length}</h4>
+    {!group.history.length && <p className="text-slate-600">No follow-ups recorded yet.</p>}
     <ol className="max-h-72 space-y-3 overflow-y-auto">{group.history.map(entry => <li key={entry.id}
       className="space-y-1 break-words border-l-2 border-slate-200 pl-3">
-      <p className="font-bold">{entry.outcome}{entry.channel && ' · ' + entry.channel}</p>
+      <p className="font-bold">{followUpLabel(entry.outcome)}{entry.channel && ' · ' + entry.channel}</p>
       <p className="text-xs text-slate-600">{entry.staffName} · {wat(entry.occurredAt)}</p>
       {['Transfer reported','Return to unpaid'].includes(entry.outcome) && <p className="text-xs">
         {data.items.filter(i => entry.selectionIds.includes(i.id)).map(itemLabel).join(' / ')}</p>}
       {entry.note && <p>{entry.note}</p>}
-      {entry.closedReason && entry.closedReason !== entry.note && <p className="text-xs text-slate-600">{entry.closedReason}</p>}
+      {entry.closedReason && entry.closedReason !== entry.note && entry.closedReason !== entry.outcome && <p className="text-xs text-slate-600">{followUpLabel(entry.closedReason)}</p>}
       {entry.nextAt && <p className="text-xs text-slate-600">Scheduled for {wat(entry.nextAt)}</p>}
     </li>)}</ol>
   </section>;
@@ -38,10 +46,12 @@ export function RegistrationContact({ group, data, admin, refresh }: {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const { policy, nextAt, closedReason, stopped, attempts } = group;
-  const open = !!nextAt && !data.revoked && !data.restricted;
+  const open = !!nextAt && !data.revoked && !data.restricted && !closedReason;
+  const action = nextAction(group, data.revoked, data.restricted);
+  const [background, Icon] = tones[action.tone];
   const stale = edit && (edit.revision !== data.revision || edit.version !== policy.version);
   const outcome = edit?.outcome;
-  const log = outcome === '' || contactOutcomes.some(o => o === outcome);
+  const log = outcome === '' || (outcome !== 'Stop contact' && contactOutcomes.some(o => o === outcome));
   const report = outcome === 'Transfer reported';
   const release = outcome === 'Return to unpaid';
   const reopen = outcome === 'Reopened';
@@ -60,7 +70,7 @@ export function RegistrationContact({ group, data, admin, refresh }: {
     e.preventDefault();
     if (busy || stale || !outcome) return;
     const form = new FormData(e.currentTarget);
-    if ((release || report) && !form.getAll('selection').length) { setError('Select at least one learner and batch.'); return; }
+    if ((release || report) && !form.getAll('selection').length) { setError('Choose the child and batch this payment covers.'); return; }
     setBusy(true);
     setError('');
     try {
@@ -70,90 +80,102 @@ export function RegistrationContact({ group, data, admin, refresh }: {
         note: String(form.get('note') || '').trim(), permission: form.has('permission'), selectionIds: form.getAll('selection'),
       });
       setEdit(undefined);
-      setMessage(report ? 'Transfer sent for review.' : release ? 'Selection returned to unpaid.' :
-        result.closedReason ? 'Follow-up closed.' : reopen ? 'Follow-up reopened.' : 'Contact saved.');
+      setMessage(report ? 'Payment flagged for Admin to verify.' : release ? 'Payment marked as unpaid.' :
+        stop ? 'Registration reminders stopped for this email.' : result.closedReason ? 'Follow-up ended.' : reopen ? 'Follow-up reopened.' : 'Follow-up saved.');
       await refresh();
     } catch (err) { setError(err.message); }
     finally { setBusy(false); }
   }
   return <section className={card + ' min-w-0 space-y-3 text-sm'}>
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="font-bold text-slate-950">Follow-up · {policy.name}</h3>
-      {nextAt && <p className={'flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-bold ' +
-        (group.due ? 'bg-amber-100 text-amber-950' : 'bg-blue-50 text-blue-900')}><FiClock/>{group.due ? 'Due' : 'Next'} · {wat(nextAt)}</p>}
+      <h3 className="text-base font-bold text-[#092952]">Next action</h3>
+      <span className="min-w-0 break-words text-sm font-medium text-slate-600">{policy.name}</span>
     </div>
-    {data.restricted && <p className="font-semibold text-red-800">Check the guardian and learners in Families before contacting anyone.</p>}
-    {closedReason && <p className="break-words rounded-lg bg-slate-100 p-3 font-semibold">Follow-up closed · {closedReason}</p>}
-    {!!group.reported.length && <div className="space-y-1 rounded-xl bg-amber-50 p-3 text-amber-950">
-      <p className="font-bold">Awaiting Admin review</p>
-      {choices(group.reported).map(item => <p key={item.id}>{itemLabel(item)}</p>)}
-      <p>{group.unpaid.length ? 'Skip reminders for the items above while Admin checks the bank record.' :
-        'Payment reminders are paused while Admin checks the bank record.'}</p>
-      {admin && !edit && !data.revoked && !data.restricted &&
-        <button className={link} onClick={() => start('Return to unpaid')}>Return to unpaid</button>}
-    </div>}
-    {!!group.review.length && <p className="rounded-lg bg-amber-50 p-3 text-amber-950">Check the enrolment, course and fee before following up on {choices(group.review).map(itemLabel).join(' / ')}.</p>}
-    {!group.unpaid.length && !group.reported.length && !group.review.length && <p className="font-semibold text-emerald-800">All selections paid. Reminders have stopped.</p>}
-    {!!group.unpaid.length && !data.revoked && <div className="space-y-1">
-      <p className="font-semibold">{open && group.reported.length ? 'Follow up only for' : 'Unpaid selections'}</p>
-      {choices(group.unpaid).map(item => <p key={item.id}>{itemLabel(item)}</p>)}
-      <p className="text-xs text-slate-600">Unsuccessful attempts · {attempts} of {policy.maxAttempts} · Every {policy.intervalHours}h</p>
-    </div>}
+    <div className={'space-y-1.5 break-words rounded-xl px-4 py-3 ' + background}>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <h4 className="flex items-center gap-2 font-bold"><Icon className="h-4 w-4 shrink-0" aria-hidden/>{action.title}</h4>
+        {open && <time dateTime={nextAt} className="text-xs font-semibold">{group.due ? 'Due' : 'Scheduled'} · {wat(nextAt)}</time>}
+      </div>
+      <p className="leading-relaxed">{action.instruction}</p>
+    </div>
+    {!data.revoked && !data.restricted && <>
+      {!!group.reported.length && (!!group.unpaid.length || !!group.review.length || stopped) &&
+        <p className="break-words text-slate-700"><strong>Awaiting payment verification</strong> · {choices(group.reported).map(itemLabel).join(' / ')}</p>}
+      {!!group.review.length && <p className="break-words text-slate-700"><strong>Check with Admissions</strong> · {choices(group.review).map(itemLabel).join(' / ')}</p>}
+      {open && (group.reported.length > 0 || group.review.length > 0 || data.reminders.length > 1 ||
+        group.unpaid.length < data.items.length) &&
+        <p className="break-words"><strong>Follow up only for</strong> · {choices(group.unpaid).map(itemLabel).join(' / ')}</p>}
+      {open && attempts > 0 && <p className="text-xs text-slate-600">Unanswered follow-ups · {attempts} of {policy.maxAttempts}</p>}
+    </>}
     {open && data.whatsappNumber && !edit && <details className="rounded-xl bg-emerald-50 px-3 text-emerald-950">
       <summary className="cursor-pointer py-3 font-bold">WhatsApp draft · {data.whatsappNumber}</summary>
       <p className="mb-2">Check the parent agreed to this follow-up. Review your team’s chat and use the official WhatsApp number.</p>
       <p className="rounded-lg bg-white p-3">{draft}</p>
       <button className={link} onClick={async () => {
-        try { await navigator.clipboard.writeText(draft); setMessage('Draft copied. Log the contact after sending.'); }
+        try { await navigator.clipboard.writeText(draft); setMessage('Draft copied. Record the follow-up after sending.'); }
         catch { setMessage('Select and copy the message above.'); }
       }}><FiMessageCircle/>Copy draft</button>
     </details>}
-    {!edit && !data.revoked && <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-      {open && <button className={actionStyle} onClick={() => start('')}>Log contact</button>}
+    {!edit && !data.revoked && <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:flex-wrap sm:items-start">
+      {open && <button className={actionStyle + ' min-h-11'} onClick={() => start('')}>Record follow-up</button>}
       {closedReason && !!group.unpaid.length && !data.restricted &&
-        <button className={actionStyle} onClick={() => start('Reopened')}>Reopen follow-up</button>}
-      {!!group.unpaid.length && !data.restricted && <button className={link} onClick={() => start('Transfer reported')}>Report transfer</button>}
-      {open && <button className={link} onClick={() => start('Closed')}>Close follow-up</button>}
-      {!open && !stopped && <button className={link} onClick={() => start('Stop contact')}>Record stop request</button>}
+        <button className={actionStyle + ' min-h-11'} onClick={() => start('Reopened')}>Reopen follow-up</button>}
+      {!!group.unpaid.length && !data.restricted &&
+        <button className="min-h-11 rounded-xl border border-blue-200 bg-white px-3 font-bold text-blue-700 hover:bg-blue-50"
+          onClick={() => start('Transfer reported')}>Flag payment for verification</button>}
+      {admin && !!group.reported.length && !data.restricted &&
+        <button className={link + ' min-h-11 px-2'} onClick={() => start('Return to unpaid')}>Mark as unpaid</button>}
+      {!stopped && <details className="group min-w-0">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-center gap-2 rounded-xl px-3 font-semibold text-slate-700 hover:bg-slate-50">
+          More actions<FiChevronDown aria-hidden className="group-open:rotate-180"/>
+        </summary>
+        <div className="grid gap-1 rounded-xl border bg-white p-2 shadow-sm">
+          {open && <button className="min-h-11 rounded-lg px-2 text-left font-semibold hover:bg-slate-50" onClick={() => start('Closed')}>End follow-up</button>}
+          <button className="min-h-11 rounded-lg px-2 text-left font-semibold text-red-700 hover:bg-red-50" onClick={() => start('Stop contact')}>
+            Parent requested no further contact</button>
+        </div>
+      </details>}
     </div>}
     {edit && <form className="space-y-3 rounded-xl bg-slate-50 p-3 sm:p-4" onSubmit={save}>
-      <h4 className="font-bold">{log ? 'Log contact' : report ? 'Report a transfer for Admin review' : reopen ? 'Reopen follow-up' :
-        release ? 'Return to unpaid' : 'Close follow-up'}</h4>
+      <h4 className="font-bold">{log ? 'Record follow-up' : report ? 'Flag payment for verification' :
+        release ? 'Mark as unpaid' : reopen ? 'Reopen follow-up' : stop ? 'Parent requested no further contact' : 'End follow-up'}</h4>
+      {log && <p>Record a message, call or conversation that already happened. Saving here won’t send a message.</p>}
       {(report || release) && <fieldset className="space-y-2">
-        <legend className="mb-2">{report ? 'Select only the choices covered by this transfer. This does not confirm payment.' :
-          'Select only unconfirmed items after checking the bank record. Reminders may resume.'}</legend>
+        <legend className="mb-2">{report ? 'Which classes did the parent say they paid for? Select only those classes. Reminders will pause for them while Admin verifies the bank payment.' :
+          'Which payments could you not verify in the bank record? Reminders may resume for the classes you select.'}</legend>
         {choices(report ? group.unpaid : group.reported).map(item => <label className="flex items-center gap-2" key={item.id}>
           <input type="checkbox" name="selection" value={item.id}/>{itemLabel(item)}</label>)}
       </fieldset>}
-      {(log || report) && <div className="grid gap-3 sm:grid-cols-2">
-        <label className="min-w-0 font-semibold">Channel<select name="channel" className={input}>{contactChannels.map(c => <option key={c}>{c}</option>)}</select></label>
-        <label className="min-w-0 font-semibold">Contact time (WAT)<input className={input} type="datetime-local" name="occurredAt" required defaultValue={edit.time}/></label>
+      {(log || report || stop) && <div className="grid gap-3 sm:grid-cols-2">
+        <label className="min-w-0 font-semibold">{report ? 'How did the parent report payment?' : stop ? 'How did the parent ask?' : 'How did you contact the parent?'}<select name="channel" className={input}>{contactChannels.map(c => <option key={c}>{c}</option>)}</select></label>
+        <label className="min-w-0 font-semibold">When did this happen? (WAT)<input className={input} type="datetime-local" name="occurredAt" required defaultValue={edit.time}/></label>
       </div>}
-      {log && <label className="block font-semibold">Outcome<select className={input} required value={outcome}
+      {log && <label className="block font-semibold">What was the parent’s response?<select className={input} required value={outcome}
         onChange={e => setEdit({ ...edit, outcome: e.target.value as Outcome })}>
-        <option disabled value="">Choose the outcome</option>
-        {contactOutcomes.map(o => <option key={o}>{o}</option>)}</select></label>}
-      {stop && <p className="text-red-800">This stops registration reminders for every programme using this guardian email, including future registrations.</p>}
-      {outcome === 'Message sent' && <p>This records a message while you wait for a reply. Choose No response to count an unanswered attempt.</p>}
-      {failed && <p className="text-slate-700">{ends ? 'This attempt will close the follow-up.' :
-        'This counts as unsuccessful attempt ' + (attempts + 1) + ' of ' + policy.maxAttempts + '.'}</p>}
-      {outcome === 'Closed' && <p>This ends reminders for this programme. The family keeps registration access.</p>}
+        <option disabled value="">Choose a response</option>
+        {contactOutcomes.filter(o => o !== 'Stop contact').map(o => <option key={o} value={o}>{followUpLabel(o)}</option>)}</select></label>}
+      {outcome === 'No longer interested' && <p>This ends follow-up for this programme only. Other programmes are unaffected.</p>}
+      {stop && <p className="text-red-800">This stops registration reminders for every programme using this email, including future registrations. If the parent declined only this programme, use End follow-up instead.</p>}
+      {outcome === 'Message sent' && <p>Choose No response only after waiting for a reply. Sending a message alone does not count as an unanswered follow-up.</p>}
+      {failed && <p className="text-slate-700">{ends ? 'This reaches the limit of unanswered follow-ups and will end reminders for this programme.' :
+        'Unanswered follow-ups after saving · ' + (attempts + 1) + ' of ' + policy.maxAttempts + '.'}</p>}
+      {outcome === 'Closed' && <p>This ends reminders for this programme only. The family keeps registration access.</p>}
       {reopen && <label className="flex items-start gap-2"><input type="checkbox" required name="permission" className="mt-1"/>
         The parent returned and asked to resume contact for this registration and programme. Attempts will reset.</label>}
       {!ends && !report && !release && <label className="block font-semibold">
-        {scheduled ? 'Agreed follow-up (WAT)' : 'Next follow-up (WAT, optional)'}
+        {scheduled ? 'When should we follow up again? (WAT)' : 'When should we follow up again? (WAT, optional)'}
         <input type="datetime-local" className={input} name="nextAt" required={scheduled}/>
         {!scheduled && <span className="text-xs font-normal text-slate-600">
           {group.hasCustomDate && !group.due ? 'Leave blank to keep ' + wat(nextAt) + '.' :
             'Leave blank to use the ' + policy.intervalHours + '-hour interval.'}
         </span>}
       </label>}
-      <label className="block font-semibold">{reason ? 'Reason' : 'Staff note (optional)'}
+      <label className="block font-semibold">{reason ? 'Reason' : 'Notes for the next officer (optional)'}
         <textarea name="note" rows={2} maxLength={500} required={reason} className={input} placeholder="Keep bank details out of notes"/></label>
-      {stale && <p role="alert">Another change was saved. Cancel and review the latest details before logging contact.</p>}
+      {stale && <p role="alert">Another change was saved. Cancel and review the latest details before recording a follow-up.</p>}
       <div className="flex flex-wrap gap-3">
-        <button className={actionStyle} disabled={busy || !outcome || stale}>{report ? 'Send for review' : release ? 'Confirm return to unpaid' :
-          reopen ? 'Confirm reopening' : outcome === 'Closed' ? 'Confirm closure' : 'Save contact'}</button>
+        <button className={actionStyle} disabled={busy || !outcome || stale}>{report ? 'Flag for Admin review' : release ? 'Confirm unpaid status' :
+          reopen ? 'Confirm reopening' : outcome === 'Closed' ? 'End follow-up' : stop ? 'Stop all registration reminders' : 'Save follow-up'}</button>
         <button type="button" className={link} disabled={busy} onClick={() => { setEdit(undefined); setError(''); }}>Cancel</button>
       </div>
     </form>}

@@ -50,10 +50,10 @@ function Selection({ choice, options, update, used }: {
     </div>
     <label className="flex gap-2 text-sm"><input type="checkbox" className={box} checked={choice.reported}
       onChange={e => update({ ...choice, reported: e.target.checked, alternatives: [] })} />
-      Parent already reported a transfer for this selection</label>
+      Parent says they have already paid for this class. Admin still needs to verify payment.</label>
     {choice.offerId && choice.priceType && !choice.reported && alternatives.length > 0 && <details className="text-sm">
       <summary className="cursor-pointer py-1 font-semibold text-blue-700">Allow changes at the same fee ({choice.alternatives.length})</summary>
-      <p className="my-2 text-slate-600">Select only options this learner qualifies for. The verified parent can switch while unpaid.</p>
+      <p className="my-2 text-slate-600">Select only options this child qualifies for. The verified parent can switch while unpaid.</p>
       {alternatives.map(o => <label key={o.id} className="flex gap-2 py-1.5"><input className={box} type="checkbox"
         checked={choice.alternatives.includes(o.id)} onChange={e => update({ ...choice, alternatives: e.target.checked ?
           [...choice.alternatives, o.id] : choice.alternatives.filter(id => id !== o.id) })} />{o.courseName} · {registrationTimeLabel(o.time)}</label>)}
@@ -100,7 +100,7 @@ export default function RegistrationForm({ options, saved }: { options: Registra
         <h2 className="text-lg font-bold">New registration</h2>
         {guardian === undefined ? <>
           <p className="text-sm text-slate-600">Check the primary guardian’s email first so returning families can use their existing details.</p>
-          <label className={label}>Guardian email<input type="email" required className={field} value={email}
+          <label className={label}>Parent / Guardian email<input type="email" required className={field} value={email}
             onChange={e => setEmail(e.target.value)} /></label>
           <button className={actionStyle}>{busy ? 'Checking…' : 'Check email'}</button>
         </> : <>
@@ -112,9 +112,9 @@ export default function RegistrationForm({ options, saved }: { options: Registra
             }}>Start over</button>
           </div>
           {!guardian && <div className="space-y-4" onChange={() => approve(false)}>
-            <label className={label}>Guardian name<input className={field} required maxLength={100} value={contact.name}
+            <label className={label}>Parent / Guardian name<input className={field} required maxLength={100} value={contact.name}
               onChange={e => setContact({ ...contact, name: e.target.value })} /></label>
-            <PhoneInput label="Guardian phone" required value={contact.phone} countryCode={contact.phoneCountryCode}
+            <PhoneInput label="Parent / Guardian phone" required value={contact.phone} countryCode={contact.phoneCountryCode}
               onChange={phone => setContact(old => ({ ...old, phone }))}
               onCountryCodeChange={phoneCountryCode => setContact(old => ({ ...old, phoneCountryCode }))} />
             <WhatsAppFields contact={contact} value={whatsapp} onChange={setWhatsapp} />
@@ -125,18 +125,18 @@ export default function RegistrationForm({ options, saved }: { options: Registra
         <div className="space-y-3" onChange={() => approve(false)}>
           {learners.map((learner, index) => <section key={index} className={card + ' min-w-0 space-y-4'}>
             <div className="flex items-center justify-between gap-2">
-              <h3 className="font-bold">Learner {index + 1}</h3>
+              <h3 className="font-bold">Child {index + 1}</h3>
               {learners.length > 1 && <button className={remove} type="button" onClick={() => {
                 setLearners(learners.filter((_, i) => index !== i)); approve(false);
-              }}>Remove learner</button>}
+              }}>Remove child</button>}
             </div>
-            {guardian && <label className={label}>Family member
+            {guardian && <label className={label}>Child in this family
               <select className={field} required value={learner.studentId}
                 onChange={e => update(index, { ...blankLearner(), studentId: e.target.value })}>
-                <option disabled value="">Choose a learner</option>
+                <option disabled value="">Choose a child</option>
                 {guardian.learners.map(l => <option key={l.id} value={l.id} disabled={learners.some((x,i) => i !== index && x.studentId === l.id)}>
                   {l.firstName} {l.lastName}</option>)}
-                <option value="new">Add a new learner</option>
+                <option value="new">Add a new child</option>
               </select></label>}
             {(!guardian || learner.studentId === 'new') && <div className="grid gap-3 sm:grid-cols-3">
               <label className={label}>First name<input required maxLength={100} className={field} value={learner.firstName}
@@ -159,13 +159,13 @@ export default function RegistrationForm({ options, saved }: { options: Registra
           </section>)}
           <button type="button" className={add} disabled={learners.length >= 20} onClick={() => {
             setLearners([...learners, blankLearner()]); approve(false);
-          }}><FiPlus />Add another learner</button>
+          }}><FiPlus />Add another child</button>
         </div>
         <div className={card + ' space-y-3 text-sm'}>
-          <p className="font-bold">Estimated unpaid total · {naira(total)}</p>
-          <p className="text-slate-600">Saving does not send email, confirm payment or reserve places. Reported transfers are excluded from this estimate.</p>
+          <p className="font-bold">Estimated amount due · {naira(total)}</p>
+          <p className="text-slate-600">Saving does not send email, confirm payment or reserve places. Payments awaiting verification are excluded.</p>
           <label className="flex gap-2"><input type="checkbox" checked={approved} onChange={e => approve(e.target.checked)} className={box}/>
-            I checked the guardian, learner eligibility, course options and fees.</label>
+            I checked the guardian’s details, each child’s eligibility, course options and fees.</label>
           <button className={actionStyle} disabled={!approved || busy}>{busy ? 'Saving…' : 'Save registration'}</button>
         </div>
       </>}

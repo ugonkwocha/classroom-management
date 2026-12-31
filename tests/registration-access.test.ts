@@ -274,6 +274,7 @@ describe.skipIf(process.env.FAMILY_INTEGRATION_TESTS !== '1')('registration acce
     expect((await contact(id, 1, 'No response')).status).toBe(409);
     const search = await (await queue({ action: 'search', query: data.email, filter: 'scheduled' })).json();
     expect(search.rows).toHaveLength(1);
+    expect(search.rows[0].nextAction).toBe('Check for the promised payment');
     expect(search.rows[0]).toMatchObject({ id, nextAt: future, unpaid: 2, reported: 1, lastContact: { outcome: 'Payment promised' } });
     expect(search.counts).toMatchObject({ review: 1, all: 1, scheduled: 1, due: 0 });
     expect(JSON.stringify(search)).not.toContain('Internal Friday note');
@@ -311,7 +312,9 @@ describe.skipIf(process.env.FAMILY_INTEGRATION_TESTS !== '1')('registration acce
   });
 
   it('pauses only reported items, protects Admin review and never creates payment records', async () => {
-    const id = await create(input());
+    const data = input();
+    const id = await create(data);
+    const current = async () => (await (await queue({ action: 'search', query: data.email })).json()).rows[0];
     const before = await counts();
     const group = (await detail(id)).reminders[0];
     expect(group.reported).toHaveLength(1);
@@ -321,8 +324,10 @@ describe.skipIf(process.env.FAMILY_INTEGRATION_TESTS !== '1')('registration acce
     expect((await contact(id, 1, report, { selectionIds: [firstId, firstId] })).status).toBe(409);
     expect((await contact(id, 1, report, { selectionIds: [firstId] })).status).toBe(200);
     expect((await detail(id)).reminders[0]).toMatchObject({ unpaid: [secondId], nextAt: group.nextAt });
+    expect(await current()).toMatchObject({ unpaid: 1, reported: 2, nextAction: 'Follow-up scheduled' });
     expect((await contact(id, 2, report, { selectionIds: [secondId] })).status).toBe(200);
     expect((await detail(id)).reminders[0].nextAt).toBeNull();
+    expect(await current()).toMatchObject({ unpaid: 0, reported: 3, nextAction: 'Awaiting payment verification' });
     expect((await contact(id, 3, 'No response')).status).toBe(409);
     const back = { selectionIds: [firstId, secondId], note: 'Parent corrected their report.' };
     expect((await contact(id, 3, 'Return to unpaid', back)).status).toBe(403);
@@ -331,6 +336,25 @@ describe.skipIf(process.env.FAMILY_INTEGRATION_TESTS !== '1')('registration acce
     expect((await contact(id, 3, 'Return to unpaid', back)).status).toBe(200);
     expect((await detail(id)).reminders[0]).toMatchObject({ unpaid: group.unpaid, reported: group.reported });
     expect(await counts()).toEqual(before);
+  });
+
+  it('distinguishes a declined programme from a request to stop contacting the parent', async () => {
+    const data = input();
+    const firstId = await create(data);
+    expect((await contact(firstId, 1, 'No longer interested')).status).toBe(200);
+    const other = input();
+    other.email = data.email;
+    other.learners.forEach(l => { l.lastName = 'Sibling'; });
+    const otherId = await create(other);
+    const rows = async () => (await (await queue({ action: 'search', query: data.email })).json()).rows;
+    expect(await rows()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: firstId, nextAt: null, nextAction: 'Follow-up ended' }),
+      expect.objectContaining({ id: otherId, nextAction: 'Follow-up scheduled' }),
+    ]));
+    expect((await contact(otherId, 1, 'Stop contact')).status).toBe(200);
+    for (const row of await rows()) {
+      expect(row).toMatchObject({ nextAction: 'Parent requested no further contact', nextAt: null });
+    }
   });
 
   it('honours a stop across registrations and keeps repermission specific to the returning case', async () => {
