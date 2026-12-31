@@ -83,8 +83,7 @@ export default function Registrations({ admin, userId }: { admin: boolean; userI
   return <div className="space-y-4">
     <div className={'flex flex-wrap items-center justify-between gap-3' + (view ? ' max-w-6xl' : '')}>
       {view ? <button className={link} onClick={() => setView('')}><FiArrowLeft />All registrations</button> :
-        <div><h2 className="text-xl font-bold">Registrations</h2>
-          <p className="mt-1 text-sm text-slate-600">Start with Due now. Open a family to see their classes, payment status and next action.</p></div>}
+        <h2 className="text-xl font-bold">Registrations</h2>}
       <div className="flex items-center gap-4">
         {view && view !== 'new' && <button className={link} disabled={isValidating} onClick={() => mutate()}><FiRefreshCw />Refresh</button>}
         {!view && <button className={actionStyle + ' inline-flex items-center gap-2'} onClick={() => setView('new')}><FiPlus/>New registration</button>}

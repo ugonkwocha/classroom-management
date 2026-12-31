@@ -20,7 +20,8 @@ export type StaffReminders = {
   reminders: Reminder[]; restricted: boolean; whatsappNumber?: string;
 };
 export const queueLabels = {
-  all: 'All', due: 'Due now', scheduled: 'Scheduled', review: 'Needs review', closed: 'Closed', paid: 'Paid',
+  all: 'All', due: 'Follow up now', scheduled: 'Follow up later', review: 'Needs review',
+  closed: 'Follow-up ended', paid: 'Payment confirmed',
 } as const;
 export type QueueFilter = keyof typeof queueLabels;
 export type QueueRow = {

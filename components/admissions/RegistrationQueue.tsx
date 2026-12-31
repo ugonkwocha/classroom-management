@@ -11,6 +11,14 @@ import {
 
 const link = 'inline-flex min-h-10 items-center gap-2 text-sm font-bold text-blue-700 disabled:opacity-50';
 export const initialFilters = { filter: 'all' as QueueFilter, offset: 0, query: '', programId: '' };
+const filterHelp: Record<QueueFilter, string> = {
+  all: 'Start with “Follow up now” to see who to contact first. A family can appear in more than one tab.',
+  due: 'Check the latest reply and payment status, then contact the parent about any unpaid classes.',
+  scheduled: 'Wait until the date and time shown. Follow up only if payment is still outstanding.',
+  review: 'Open the registration to see what needs checking. Admin verifies reported payments.',
+  closed: 'No more reminders are due. Open the registration to see why follow-up ended.',
+  paid: 'Payment is confirmed. Check class placement in Enrollments.',
+};
 const colours = {
   due: 'bg-amber-100 text-amber-950', review: 'bg-violet-100 text-violet-900', scheduled: 'bg-blue-50 text-blue-800',
   closed: 'bg-slate-100 text-slate-700', paid: 'bg-emerald-50 text-emerald-800',
@@ -75,7 +83,8 @@ function RegistrationLine({ row, open }: { row: QueueRow; open: (id: string) => 
       <p className="text-xs font-semibold text-slate-600 md:hidden">Next action</p>
       <div className="flex flex-wrap gap-1">{row.flags.filter(f => f !== 'all').map(f =>
         <span key={f} className={'rounded-lg px-2 py-1 text-xs font-bold ' + colours[f]}>{queueLabels[f]}</span>)}</div>
-      <p className="font-semibold text-[#092952]">{row.nextAction}</p>
+      {!row.flags.some(f => queueLabels[f] === row.nextAction) &&
+        <p className="font-semibold text-[#092952]">{row.nextAction}</p>}
       {row.nextAt && <p className="flex items-center gap-1 text-xs text-slate-600"><FiClock className="shrink-0"/>{wat(row.nextAt)}</p>}
       {!!row.reported && !!row.unpaid && <p className="text-xs text-slate-600">{row.unpaid} unpaid · {row.reported} awaiting verification</p>}
     </div>
@@ -116,11 +125,12 @@ export default function FollowUpQueue({ admin, userId, filters, change, open }: 
         <section aria-label="Shared follow-ups" aria-busy={isValidating} className="divide-y overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <div className="grid grid-cols-2 gap-1 p-2 sm:flex sm:flex-wrap">
             {(Object.keys(queueLabels) as QueueFilter[]).map(key => <button key={key} aria-pressed={filters.filter === key}
-              onClick={() => apply({ filter: key })} className={'flex min-h-10 items-center justify-between gap-1 rounded-xl px-2 text-sm font-bold sm:gap-2 sm:px-3 ' +
+              onClick={() => apply({ filter: key })} className={'flex min-h-11 items-center justify-between gap-1 rounded-xl px-2 py-1 text-left text-sm font-bold sm:gap-2 sm:px-3 ' +
                 (filters.filter === key ? 'bg-[#092952] text-white' : 'text-slate-700 hover:bg-blue-50')}>
-              {queueLabels[key]}<span className="rounded-md bg-slate-100 px-1.5 text-xs leading-5 text-slate-800">{data.counts[key]}</span>
+              {queueLabels[key]}<span className="shrink-0 rounded-md bg-slate-100 px-1.5 text-xs leading-5 text-slate-800">{data.counts[key]}</span>
             </button>)}
           </div>
+          <p role="status" className="px-4 py-3 text-sm text-slate-700 md:px-5">{filterHelp[filters.filter]}</p>
           {data.rows.length ? <div className="hidden grid-cols-[1fr_1fr_1fr_1.25rem] gap-3 bg-slate-50 px-5 py-3 text-xs font-bold uppercase tracking-wide text-slate-600 md:grid">
             <span>Parent / Guardian</span><span>Last follow-up</span><span>Next action</span>
           </div> : <div className="p-8 text-center"><h3 className="font-bold">{data.counts.all || filters.query || filters.programId ?

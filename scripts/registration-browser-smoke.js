@@ -61,8 +61,23 @@ module.exports = async function registrationSmoke({ support, admin, base, db, br
   await button(support, 'Save follow-up').click();
   await support.getByText('Follow-up saved.', { exact: true }).waitFor();
   await button(support, 'All registrations').click();
-  await button(support, 'Scheduled 1').click();
-  await support.getByRole('button', { name: /Test Guardian.*Parent promised to pay/ }).waitFor();
+  const queue = support.getByRole('region', { name: 'Shared follow-ups' });
+  const help = queue.getByRole('status');
+  await help.filter({ hasText: /A family can appear in more than one tab/ }).waitFor();
+  for (const [name, guidance] of [
+    ['Follow up now 0', /Check the latest reply/],
+    ['Needs review 0', /Admin verifies reported payments/],
+    ['Follow-up ended 0', /why follow-up ended/],
+    ['Payment confirmed 0', /Check class placement/],
+    ['All 1', /A family can appear in more than one tab/],
+    ['Follow up later 1', /Wait until the date and time shown/],
+  ]) {
+    await button(queue, name).click();
+    await queue.getByRole('button', { name, exact: true, pressed: true }).waitFor();
+    await help.filter({ hasText: guidance }).waitFor();
+    await queue.getByText('No registrations in this view').waitFor({ state: name.endsWith(' 0') ? 'visible' : 'hidden' });
+  }
+  await support.getByRole('button', { name: /Test Guardian.*Parent promised to pay.*Follow up later/ }).waitFor();
   await checkWidth(support, 'follow-up-queue');
   await support.getByRole('button', { name: /Test Guardian/ }).click();
   const next = support.locator('time[datetime]').filter({ hasText: 'Scheduled' });
