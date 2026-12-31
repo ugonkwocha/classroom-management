@@ -85,7 +85,8 @@ export default function FollowUpQueue({ admin, userId, filters, change, open }: 
 }) {
   const [query, setQuery] = useState(filters.query);
   const [settings, setSettings] = useState(false);
-  const { data, error, mutate, isValidating } = useSWR<RegistrationQueue>(['registration-queue', userId, filters],
+  const [preparing, setPreparing] = useState(false);
+  const { data, error, mutate, isValidating } = useSWR<RegistrationQueue & { prepare?: boolean }>(['registration-queue', userId, filters],
     () => workspaceRequest(followUpPath, { action: 'search', ...filters }),
     { keepPreviousData: true, refreshInterval: 60000, shouldRetryOnError: false, dedupingInterval: 0 });
   const apply = (value: Partial<typeof filters>) => change({ ...filters, offset: 0, ...value });
@@ -110,6 +111,16 @@ export default function FollowUpQueue({ admin, userId, filters, change, open }: 
     {error ? <p role="alert" className={card}>{error.message}</p> : !data ? <p className={card} role="status">Opening registrations…</p> :
       <>
         {admin && settings && <ReminderSettings programmes={data.programmes} initial={filters.programId} refresh={mutate}/>}
+        {admin && settings && data.prepare && <button className={link} disabled={preparing} onClick={async () => {
+          if (!window.confirm('Archive the two old examples and add six families to Registrations? No messages will be sent.')) return;
+          setPreparing(true);
+          try {
+            await workspaceRequest(followUpPath, { action: 'prepareFamilies', confirmed: true });
+            setSettings(false);
+            await mutate();
+          } catch (e) { window.alert(e.message); }
+          finally { setPreparing(false); }
+        }}>Replace the two old examples with six families</button>}
         <section aria-label="Shared follow-ups" aria-busy={isValidating} className="divide-y overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <div className="grid grid-cols-2 gap-1 p-2 sm:flex sm:flex-wrap">
             {(Object.keys(queueLabels) as QueueFilter[]).map(key => <button key={key} aria-pressed={filters.filter === key}

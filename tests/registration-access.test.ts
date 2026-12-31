@@ -448,4 +448,52 @@ describe.skipIf(process.env.FAMILY_INTEGRATION_TESTS !== '1')('registration acce
     expect((await detail(exhausted)).reminders[0].nextAt).toBeNull();
     expect((await detail(id)).reminders[0].nextAt).toBeNull();
   });
+
+  it('prepares the six follow-ups once, leaving unrelated families alone', async () => {
+    const action = { action: 'prepareFamilies', confirmed: true };
+    expect((await queue(action)).status).toBe(403);
+    mock.role = 'ADMIN';
+    expect((await queue(action)).status).toBe(403);
+    mock.role = 'SUPERADMIN';
+    expect((await queue({ ...action, confirmed: false })).status).toBe(403);
+    expect((await queue(action)).status).toBe(409);
+    const season = (await prisma.seasonOption.findFirstOrThrow()).code;
+    const programme = await prisma.program.create({ data: { type: 'WEEKEND_CLUB', batches: 1, name: 'January Weekend',
+      year: 2027, slots: ['Morning'], season, startDate: new Date(Date.now() + 86400000) } });
+    const ids: string[] = [];
+    for (const name of ['Python 101', 'Scratch 102']) {
+      const course = await prisma.course.upsert({ where: { name }, update: {}, create: { name, programLevels: ['Demo'] } });
+      ids.push((await prisma.class.create({ data: { name, courseId: course.id, programId: programme.id,
+        programLevel: 'Demo', batch: 1, slot: 'Morning', schedule: 'Saturday', capacity: 10, students: [] } })).id);
+    }
+    for (const [priceType, label, amount] of [['FULL_PRICE', 'Full Price', 60000], ['SIBLING_DISCOUNT', 'Sibling Discount', 56000]] as const) {
+      await prisma.pricingConfig.upsert({ where: { priceType }, update: { label, amount, isActive: true },
+        create: { priceType, label, amount, description: 'Price' } });
+    }
+    const previous = (name: string, email: string, names: string[]) => create({ ...input(), name, email, phone: '+12025550144', country: 'US',
+      learners: names.map((full, i) => ({ firstName: full.split(' ')[0], lastName: full.split(' ')[1],
+        selections: [{ ...price, offerId: ids[i] }] })) });
+    const a = await previous('QA 2E2A · Fictional family', 'admissions-2e2a-b02bc91@example.invalid', ['DemoOne RegistrationQA', 'DemoTwo RegistrationQA']);
+    const b = await previous('QA 2E2B · Fictional family', 'followup-2e2b-1231@example.invalid', ['Alpha Followuptest', 'Beta Followuptest']);
+    await staff({ action: 'revoke', id: a, revision: 1, confirmed: true });
+    for (let i = 1; i <= 15; i++) {
+      expect((await contact(b, i, i === 15 ? 'Closed' : 'Message sent', { programId: programme.id, note: 'Done' })).status).toBe(200);
+    }
+    const unrelated = await create(input());
+    const before = await counts();
+    const result = await queue(action);
+    expect(await result.json()).toEqual({ created: 6, archived: 2 });
+    expect((await queue(action)).status).toBe(409);
+    expect(await counts()).toEqual(before);
+    expect((await deskGet(request(unrelated))).status).toBe(200);
+    expect(await prisma.registrationContactEvent.count({ where: { registrationId: b } })).toBe(15);
+    mock.role = 'CUSTOMER_SUPPORT';
+    const list = await (await queue({ action: 'search', programId: programme.id })).json();
+    expect(list.counts).toEqual({ all: 6, due: 2, scheduled: 2, review: 2, closed: 1, paid: 0 });
+    const mixed = await detail(list.rows.find((r: any) => r.name === 'Ibrahim Bello').id);
+    expect(mixed.items.find((i: any) => i.learner === 'Zainab Bello').status).toBe('Payment reported');
+    expect(mixed.items.find((i: any) => i.learner === 'Yusuf Bello').status).toBe('Unpaid');
+    expect(mixed.reminders[0].history[0].outcome).toBe('Transfer reported');
+    expect(mixed.reminders[0].hasCustomDate).toBe(true);
+  });
 });
