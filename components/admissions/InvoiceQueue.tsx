@@ -8,7 +8,7 @@ import { useMemo, useState } from 'react';
 import { FiArrowRight, FiCheckCircle, FiMail } from 'react-icons/fi';
 import { actionStyle, inputStyle } from '@/components/OperationalWorkspace';
 import { practiceStep, scenarios, type PrivatePayment, type SuggestionSet } from '@/lib/zoho-admissions';
-import { emptyFilters, invoiceMatches, invoiceTab, invoiceTabs, type InvoiceTab } from '@/lib/zoho-queue';
+import { batchSummary, emptyFilters, invoiceBatches, invoiceMatches, invoiceTab, invoiceTabs, type InvoiceTab } from '@/lib/zoho-queue';
 import type { Invoice } from '@/lib/admissions-review';
 import { paymentAmount } from './InvoiceCase';
 
@@ -32,14 +32,16 @@ export function PlacementSummary({ row, support, refresh }: { refresh?: () => vo
   const placed = p.learners.filter(l => l.group).length;
   return <div className="space-y-3">
     <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-950">
-      <h3 className="font-bold">Completed · {savedAt(p.completedAt)}</h3>
+      <h3 className="font-bold">{p.completedAt ? 'Completed · ' + savedAt(p.completedAt) : 'Payment confirmed'}</h3>
       {p.purchaseId && <p className="break-words">Purchase · {p.purchaseId}</p>}
       <p>Enrolled on staging · {placed} of {p.learners.length} placed</p>
-      <p className="mt-2 break-words">{p.guardian} · {p.programme} · Batch {p.batch}</p>
+      <p className="mt-2 break-words">{p.guardian} · {batchSummary(p)}</p>
     </div>
     {message && <p role="status">{message}</p>}
     {p.learners.map((l, i) => <article key={i} className="space-y-1 break-words rounded-xl border border-slate-200 p-4">
-      <h4 className="text-base font-bold">{l.name}</h4>
+      <h4 className="text-base font-bold">{l.name}{l.programme && ' · ' + l.programme + ' · Batch ' + l.batch}</h4>
+      {!l.group && <PlacementAction id={row.enrolment.seats[i].enrollmentId} familyId={row.enrolment.familyId}
+        label="Place in class" onSave={value => { setMessage(value); refresh?.(); }} />}
       <p>{[l.course, l.group, l.schedule].filter(Boolean).join(' · ')}</p>
       <p className={l.emailIssue ? 'font-semibold text-amber-900' : 'text-emerald-800'}>{l.email}</p>
       {l.active && row.enrolment?.seats[i] && <PlacementAction id={row.enrolment.seats[i].enrollmentId}
@@ -83,8 +85,9 @@ export default function InvoiceQueue({ access, rows, now, list, change, suggesti
     return tab === 'all' ? invoiceMatches(row, filters) : tab === bucket;
   });
   const filtered = tab === 'all' && Object.values(filters).some(Boolean);
-  const programmes = [...new Set(rows.map(r => r.placement?.programme).filter(Boolean))].sort();
-  const batches = [...new Set(rows.map(r => r.placement?.batch).filter(Boolean))].sort((a, b) => a - b);
+  const origins = rows.flatMap(r => invoiceBatches(r.placement));
+  const programmes = [...new Set(origins.map(b => b.programme))].sort();
+  const batches = [...new Set(origins.map(b => b.batch))].sort((a, b) => a - b);
   return <>
     <h3 className="text-lg font-bold">{access ? 'Invoice queue' : 'Private paid invoices'}</h3>
     <div role="group" aria-label="Invoice status" className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 sm:grid-cols-4">
@@ -140,7 +143,7 @@ export default function InvoiceQueue({ access, rows, now, list, change, suggesti
             <p className={'font-bold ' + (p.completedAt ? 'text-emerald-800' : 'text-blue-800')}>
               {p.completedAt ? 'Completed' : 'In progress'} · {placed} of {p.learners.length} placed</p>
             <p>{p.learners.map(l => l.name).join(', ')}</p>
-            <p className="text-xs">{p.programme} · Batch {p.batch}</p>
+            <p className="text-xs">{batchSummary(p)}</p>
             {p.completedAt && <p className="text-xs">Completed {savedAt(p.completedAt)}</p>}
             {p.learners.some(l => l.emailIssue) && <p className="flex items-center gap-1 font-semibold text-amber-900"><FiMail /> {access?.support ? 'Ask Admin to check email delivery' : 'Check Email Logs'}</p>}
           </> : <p className="font-semibold text-blue-800">{row.enrolment?.seats[0]?.enrollmentId ? 'Check enrolment in the CMS' :

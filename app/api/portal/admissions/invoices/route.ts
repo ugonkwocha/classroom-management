@@ -9,6 +9,8 @@ import { MISSING_PREPARATION_TEMPLATE_ERROR } from '@/lib/course-email-template-
 import { ReviewError } from '@/lib/admissions-review';
 import { editPractice, type CmsResult } from '@/lib/zoho-admissions';
 import { cmsAdmissions } from '@/lib/zoho-cms-admissions';
+import { RegistrationError } from '@/lib/admission-registration';
+import { registrationMatches, enrolRegistration } from '@/lib/registration-invoices';
 import { invoiceView } from '@/lib/zoho-placement';
 import { ZohoIssue, type TrialView } from '@/lib/zoho-invoice-trial';
 import { getBrowser, readTrialSeal, setBrowser, TrialConflict } from '@/lib/zoho-trial-store';
@@ -72,11 +74,13 @@ async function handle(request: NextRequest) {
     return reply({ changed: true });
   }
   const cms = action === 'cms';
-  const activation = cms && ['enrol', 'intake'].includes(input.command?.kind);
+  const matches = action === 'registrationMatches';
+  const enrol = action === 'registrationEnrol';
+  const activation = enrol || (cms && ['enrol', 'intake'].includes(input.command?.kind));
   if (activation && !access.canEnrol) return denied();
   if (cms && input.command?.kind === 'clear' && !access.owner) return denied();
   const manual = action === 'sync' || action === 'lookup';
-  if (!read && !cms && !manual && action !== 'practice') return denied();
+  if (!read && !cms && !manual && !matches && !enrol && action !== 'practice') return denied();
   if ((manual || action === 'practice') && !access.owner) return denied();
   if (action === 'lookup' && (typeof input.number !== 'string' || !input.number.trim() || input.number.length > 100)) {
     return reply({ error: 'Enter the exact invoice number.' }, 400);
@@ -95,7 +99,7 @@ async function handle(request: NextRequest) {
     record = await connection();
     if (!validOwner(record) || access.accessKey !== record.accessKey) return denied();
   }
-  if (cms && ['enrol', 'intake', 'place'].includes(input.command?.kind) &&
+  if ((activation || (cms && input.command?.kind === 'place')) &&
     (record.failure || Date.now() > record.nextCheckAt.getTime() + 60000)) {
     return reply({ error: 'Wait for a successful Zoho check before enrolling or placing a learner.' }, 409);
   }
@@ -109,6 +113,22 @@ async function handle(request: NextRequest) {
       revision: before.revision, leaseUntil: null }, data: { sealed: sealQueue(before, data), revision: { increment: 1 } } });
     if (!written.count) throw new TrialConflict();
   };
+  if (matches || enrol) {
+    const result = await prisma.$transaction(async tx => {
+      if (matches) return registrationMatches(tx, data.rows, currentHints(record), input);
+      const linked = await enrolRegistration(tx, data.rows, currentHints(record), input, actor.userId);
+      await save(tx);
+      return linked;
+    }, { isolationLevel: enrol ? 'Serializable' : 'RepeatableRead', timeout: 15000 });
+    const fresh = await connection();
+    const rights = await invoiceAccess(actor, fresh);
+    if (!rights || rights.accessKey !== access.accessKey) return denied();
+    if (matches && fresh.revision !== before.revision) throw new TrialConflict();
+    if (matches && (fresh.failure || Date.now() > fresh.nextCheckAt.getTime() + 60000)) {
+      return reply({ invoices: [], prices: [], canEnrol: false, notice: 'Waiting for a successful Zoho check. Ask Admin to check Paid invoices.' });
+    }
+    return reply({ ...result, canEnrol: rights.canEnrol });
+  }
   if (cms) {
     const result = await cmsAdmissions(data.rows, input, actor.userId, save, currentHints(record));
     directory = result.result;
@@ -135,6 +155,7 @@ async function handle(request: NextRequest) {
 export async function GET(request: NextRequest) {
   try { return await handle(request); }
   catch (error) {
+    if (error instanceof RegistrationError) return reply({ error: error.message }, error.status);
     if (error instanceof TrialConflict || ['P2034', 'P2002'].includes(error?.code)) {
       return reply({ error: 'The queue changed. Refresh and check the saved step before retrying.' }, 409);
     }

@@ -11,14 +11,23 @@ import FollowUpQueue, { initialFilters } from './RegistrationQueue';
 import { RegistrationContact } from './RegistrationContact';
 import { wat as date } from '@/lib/registration-follow-up-types';
 import RegistrationForm from './RegistrationForm';
+import type { InvoiceAccess } from '@/lib/admissions-connection';
+import { InvoiceReview, RegistrationPlacements, useRegistrationInvoices } from './RegistrationInvoices';
 
 const link = 'inline-flex items-center gap-2 min-h-10 text-sm font-bold text-blue-700 disabled:opacity-50';
 
-function RegistrationDetails({ data, admin, refresh }: {
-  data: StaffRegistration; admin: boolean; refresh: () => Promise<unknown>;
+function RegistrationDetails({ data, admin, refresh, access, userId }: {
+  data: StaffRegistration; admin: boolean; refresh: () => Promise<unknown>; access?: InvoiceAccess; userId: string;
 }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const invoices = useRegistrationInvoices(data, access, userId);
+  const [receipt, setReceipt] = useState('');
+  const tools = invoices.enabled && <InvoiceReview key={data.revision + access.accessKey} data={data}
+    review={invoices} access={access} onSave={async reference => {
+      setReceipt(reference);
+      await refresh();
+    }} />;
   async function apply(action: 'send' | 'revoke' | 'attach', reference?: string) {
     const prompt = action === 'send' ? 'Send a real verification email to ' + data.email + '? Use an inbox you control for staging.' :
       action === 'attach' ? 'Link the confirmed purchase to this registration? This ends any private email session.' :
@@ -36,7 +45,12 @@ function RegistrationDetails({ data, admin, refresh }: {
 
   return <div className="max-w-6xl space-y-4">
     <RegistrationOverview data={data}/>
-    {data.reminders.map(group => <RegistrationContact key={group.policy.programId} data={data} group={group} admin={admin} refresh={refresh}/>)}
+    {receipt && <p role="status" className="rounded-xl bg-emerald-50 p-4 text-sm font-semibold text-emerald-950">
+      Enrolment saved · {receipt}</p>}
+    <RegistrationPlacements data={data} refresh={refresh} />
+    {data.reminders.length > 1 && tools && <section className={card}>{tools}</section>}
+    {data.reminders.map(group => <RegistrationContact key={group.policy.programId} data={data} group={group} admin={admin} refresh={refresh}
+      invoiceTools={data.reminders.length === 1 && tools} hasMatch={!!invoices.result?.invoices.length}/>)}
     {!data.isExample && <aside className="grid min-w-0 items-start gap-4 text-sm lg:grid-cols-2">
       <section className={card + ' space-y-3'}>
         <h3 className="text-base font-bold">Parent access</h3>
@@ -74,7 +88,7 @@ function RegistrationDetails({ data, admin, refresh }: {
   </div>;
 }
 
-export default function Registrations({ admin, userId }: { admin: boolean; userId: string }) {
+export default function Registrations({ admin, userId, access }: { admin: boolean; userId: string; access?: InvoiceAccess }) {
   const [view, setView] = useState('');
   const [filters, setFilters] = useState(initialFilters);
   const suffix = view === 'new' ? '?options=1' : view ? '?id=' + encodeURIComponent(view) : '';
@@ -94,6 +108,6 @@ export default function Registrations({ admin, userId }: { admin: boolean; userI
       error ? <p className={card} role="alert">{error.message} <button className={link} onClick={() => mutate()}>Retry</button></p> :
       !data ? <p role="status" className={card}>Opening registrations…</p> :
       view === 'new' ? <RegistrationForm options={data} saved={id => { setFilters(initialFilters); setView(id); window.scrollTo(0,0); }} /> :
-      <RegistrationDetails key={view} data={data} admin={admin} refresh={mutate} />}
+      <RegistrationDetails key={view} data={data} admin={admin} refresh={mutate} access={access} userId={userId} />}
   </div>;
 }

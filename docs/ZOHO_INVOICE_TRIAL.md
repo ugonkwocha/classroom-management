@@ -8,6 +8,8 @@ Use the other business’s authorised **.com** login. Leave the academy login, i
 
 ## Using the unified Admissions workspace
 
+- **Registrations** supports [reviewing a paid invoice and enrolling directly](./ADMISSIONS_2E.md#try-2e2d-on-staging). Start here for families already registered in the CMS, especially when a payment covers several batches. Check the parent’s payment proof before confirming. Class placement remains a separate step.
+
 - **Paid invoices** opens the connected Zoho queue for authorised staff. Start with the invoice when you have one. Matching, family creation, WordPress import, enrolment and placement are available there. Opening an invoice or using the register does not send an email.
 - **Enrollments** shows the shared register to Admin and Super-admin. Search for a student and choose **Manage** to review their class, move them or resend the assignment email. Open **Waitlist** for claims and placement. **Program enrollment summary** shows totals by program and year. A completed invoice leaves the Completed view after 30 days. Enrolment records remain in the register.
 - **Find family or registration** opens the family search. **WordPress registrations** lets you preview a form before payment. For a separately confirmed payment, import the form or use **Returning family payment** for a family already on file. Check for an existing enrolment first. Never record the same payment twice.

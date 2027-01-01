@@ -99,7 +99,7 @@ async function batchOptions(tx: Directory, students: {
   return options;
 }
 
-async function details(tx: Directory, familyId: string, row: PrivatePayment): Promise<FamilyDetail> {
+export async function details(tx: Directory, familyId: string, row: PrivatePayment): Promise<FamilyDetail> {
   check(validId(familyId), 'Select a family from the directory.');
   const family = await tx.family.findFirst({
     where: { id: familyId, isArchived: false },
@@ -155,16 +155,22 @@ async function details(tx: Directory, familyId: string, row: PrivatePayment): Pr
     prices: draft?.seats[0]?.enrollmentId ? [] : await admissionPrices(tx) };
 }
 
-async function enrol(tx: Directory, row: PrivatePayment, cmd: Extract<CmsRequest['command'], { kind: 'enrol' }>,
-  family: FamilyDetail, option: FamilyDetail['options'][number], actorId: string) {
+export function invoiceEventId(row: PrivatePayment) {
+  return createHmac('sha256', process.env.JWT_SECRET)
+    .update(JSON.stringify(['staging-admissions', zohoTrialOrganizationDigest, row.id])).digest('hex');
+}
+
+export async function enrol(tx: Directory, row: PrivatePayment, cmd: Extract<CmsRequest['command'], { kind: 'enrol' }>,
+  family: FamilyDetail, first: FamilyDetail['options'][number], actorId: string,
+  registrationOptions?: FamilyDetail['options']) {
   check(!row.enrolment?.seats[0]?.enrollmentId && cmd.staging === true && cmd.confirmed === true &&
     family.guardianId === cmd.guardianId, 'Check the family and confirm your selection before enrolling on staging.');
-  check(Array.isArray(cmd.seats) && cmd.seats.length && cmd.seats.length <= family.students.length,
+  check(Array.isArray(cmd.seats) && cmd.seats.length && (registrationOptions ?
+    cmd.seats.length === registrationOptions.length : cmd.seats.length <= family.students.length),
     'Select the learners covered by this payment.');
   // The first audit event doubles as a unique replay guard across reconnects.
   // Shared payment amounts are computed from the current CMS catalogue only.
-  const eventId = createHmac('sha256', process.env.JWT_SECRET)
-    .update(JSON.stringify(['staging-admissions', zohoTrialOrganizationDigest, row.id])).digest('hex');
+  const eventId = invoiceEventId(row);
   check(!await tx.accessEvent.findUnique({ where: { id: eventId } }),
     'Already used on staging. Check Enrollments before using another invoice.');
   check(supportedInvoice(row), 'Review this invoice. Only whole-naira payments can be enrolled.');
@@ -178,8 +184,10 @@ async function enrol(tx: Directory, row: PrivatePayment, cmd: Extract<CmsRequest
   const records = [];
   const seats: PrivatePayment['enrolment']['seats'] = [];
   for (const [i, pick] of cmd.seats.entries()) {
+    const option = registrationOptions ? registrationOptions[i] : first;
     const student = family.students.find(s => s.id === pick?.studentId);
-    check(student && !seats.some(s => s.studentId === student.id) && !option.assigned.includes(student.id),
+    check(student && !seats.some(s => s.studentId === student.id && (s.programId ?? first.programId) === option.programId &&
+      (s.batch ?? first.batch) === option.batch) && !option.assigned.includes(student.id),
       'Choose distinct learners from this family who are available for this batch.');
     const group = option.groups.find(g => g.courseId === pick.courseId);
     check(group, 'Choose a course offered in this batch.');
@@ -202,11 +210,13 @@ async function enrol(tx: Directory, row: PrivatePayment, cmd: Extract<CmsRequest
     await tx.accessEvent.create({ data: { ...(!seats.length && { id: eventId }), actorId, targetId: enrollment.id,
       action: 'enrol', reason: 'Staging test', before: { paymentStatus: prior?.paymentStatus ?? null, priceAmount: prior?.priceAmount ?? null, priceType: prior?.priceType ?? null },
       after: { ...key, ...price, paymentStatus: 'CONFIRMED' } } });
-    seats.push({ enrollmentId: enrollment.id, studentId: student.id, courseId: group.courseId, classId: null });
+    seats.push({ enrollmentId: enrollment.id, studentId: student.id, courseId: group.courseId, classId: null,
+      ...(registrationOptions && { programId: option.programId, batch: option.batch }) });
   }
-  await recordPurchase(tx, records, row.total, actorId, true);
+  const purchase = await recordPurchase(tx, records, row.total, actorId, true);
   row.enrolment = { version: randomUUID(), savedAt: new Date().toISOString(), familyId: family.id, guardianId: family.guardianId,
-    programId: option.programId, batch: option.batch, seats };
+    programId: first.programId, batch: first.batch, seats };
+  return purchase;
 }
 
 export async function cmsAdmissions(rows: PrivatePayment[], request: CmsRequest, actorId: string,
@@ -215,6 +225,9 @@ export async function cmsAdmissions(rows: PrivatePayment[], request: CmsRequest,
   check(row, 'This paid invoice changed. Reopen Admissions.');
   const current = row.enrolment;
   const cmd = request.command;
+  // Registration seats are placed by enrolment ID through GroupPlacement.
+  // A student ID alone cannot identify a batch for these payments.
+  check(!current?.seats.some(s => s.programId), 'Open this purchase in Registrations or Enrollments.');
   check(cmd && typeof cmd === 'object' && (current?.version ?? null) === request.version,
     'This enrolment changed. Reopen the invoice for the latest version.');
   if (cmd.kind === 'suggest' || cmd.kind === 'wordpress' || cmd.kind === 'prepare' || cmd.kind === 'intake') {

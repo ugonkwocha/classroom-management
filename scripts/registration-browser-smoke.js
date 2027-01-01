@@ -155,6 +155,52 @@ module.exports = async function registrationSmoke({ support, admin, base, db, br
   await parent.getByText(/Access unavailable/).waitFor();
   assert.deepEqual(await counts(), before);
   await parent.close();
+  // The Zoho browser drill registered ts-node. Keep the fictional connection local
+  // and fresh so the drill never needs a real provider or a real payment.
+  const unregister = require('tsconfig-paths').register({ baseUrl: process.cwd(), paths: { '@/*': ['*'] } });
+  const { sealQueue } = require('../lib/zoho-workspace.ts');
+  const { createRegistration } = require('../lib/admission-registration.ts');
+  unregister();
+  const owner = await db.user.findUniqueOrThrow({ where: { email: 'root@example.invalid' } });
+  const price = await db.pricingConfig.findUniqueOrThrow({ where: { priceType: 'FULL_PRICE' } });
+  const binding = { ownerId: owner.id, ownerVersion: owner.tokenVersion, shared: true, accessKey: 'registration-test' };
+  await db.$transaction(tx => createRegistration(tx, {
+    requestId: require('node:crypto').randomUUID(), approved: true, name: 'Amaka Okafor',
+    phone: '8097118821', email: 'amaka-flow@example.invalid', country: 'NG',
+    learners: ['Chidinma', 'Obi'].map(firstName => ({ firstName, lastName: 'Okafor',
+      selections: [{ offerId: group.id, priceType: price.priceType, amount: price.amount, reported: firstName === 'Chidinma' }] })),
+  }, owner.id));
+  const sealed = sealQueue(binding, { organization: 'Demo Studio', saved: { started: Date.now(), baseline: [],
+    renewal: { clientId: 'fixture', clientSecret: 'fictional', organizationId: '100001', refreshToken: 'fixture' } },
+    rows: [{ id: '48022', number: 'TEST-21', payer: 'Okafor Amaka', currency: 'NGN', total: price.amount,
+      caseKey: 'test-reg-paid', records: [], paymentDate: '2027-01-01' }] });
+  await db.admissionsInvoiceConnection.create({ data: { ...binding, checkedAt: new Date(),
+    nextCheckAt: new Date(Date.now() + 1800000), sealed } });
+  try {
+    await support.goto(base + '/admissions?view=registrations');
+    await support.getByRole('button', { name: /Amaka Okafor/ }).click();
+    await button(support, 'Review invoice and enrol').click();
+    await support.getByRole('checkbox', { name: /Chidinma/ }).check();
+    const checked = support.getByRole('checkbox', { name: /I checked the parent/ });
+    await checked.check();
+    const sibling = support.getByRole('checkbox', { name: /Obi/ });
+    await sibling.check();
+    assert.equal(await checked.isChecked(), false);
+    assert.equal(await button(support, 'Confirm and enrol').isDisabled(), true);
+    await sibling.uncheck();
+    await checked.check();
+    await checkWidth(support, 'registration-invoice-review');
+    await button(support, 'Confirm and enrol').click();
+    await button(support, 'Place in class').waitFor();
+    await checkWidth(support, 'registration-invoice-paid');
+    assert.deepEqual(await counts(), before.map(n => n + 1));
+    await button(support, 'Place in class').click();
+    await support.getByRole('dialog', { name: 'Group placement' }).getByText(/Requested course/).waitFor();
+    await button(support, 'Close placement').click();
+    console.log('PASS  Designated Support reviews a paid invoice, enrols one sibling and opens placement from Registrations');
+  } finally {
+    await db.admissionsInvoiceConnection.deleteMany({ where: { accessKey: binding.accessKey } });
+  }
   await admin.setViewportSize({ width: 390, height: 844 });
   await admin.goto(base + '/?tab=dashboard');
   await support.goto(base + '/admissions');

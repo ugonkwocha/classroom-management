@@ -38,8 +38,9 @@ function ContactHistory({ group, data }: { group: Reminder; data: StaffRegistrat
   </section>;
 }
 
-export function RegistrationContact({ group, data, admin, refresh }: {
+export function RegistrationContact({ group, data, admin, refresh, invoiceTools, hasMatch }: {
   group: Reminder; data: StaffRegistration; admin: boolean; refresh: () => Promise<unknown>;
+  invoiceTools?: React.ReactNode; hasMatch?: boolean;
 }) {
   const [edit, setEdit] = useState<{ outcome: Outcome | ''; revision: number; version: number; time: string }>();
   const [busy, setBusy] = useState(false);
@@ -91,13 +92,18 @@ export function RegistrationContact({ group, data, admin, refresh }: {
       <h3 className="text-base font-bold text-[#092952]">Next action</h3>
       <span className="min-w-0 break-words text-sm font-medium text-slate-600">{policy.name}</span>
     </div>
+    {hasMatch && !edit && invoiceTools}
+    {!(hasMatch && !edit && invoiceTools && action.tone === 'review' && group.reported.length && !group.review.length) &&
     <div className={'space-y-1.5 break-words rounded-xl px-4 py-3 ' + background}>
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <h4 className="flex items-center gap-2 font-bold"><Icon className="h-4 w-4 shrink-0" aria-hidden/>{action.title}</h4>
         {open && <time dateTime={nextAt} className="text-xs font-semibold">{group.due ? 'Due' : 'Scheduled'} · {wat(nextAt)}</time>}
       </div>
-      <p className="leading-relaxed">{action.instruction}</p>
-    </div>
+      <p className="leading-relaxed">{hasMatch && open ? 'Check the possible invoice match before contacting the parent.' :
+        action.tone === 'paid' && data.placements.length ? 'No more payment reminders are needed.' : action.instruction}</p>
+      {data.isExample && !!group.reported.length && <p className="text-xs">Example families cannot use real invoices. To test enrolment, choose New registration and use an email you control.</p>}
+    </div>}
+    {!hasMatch && !edit && invoiceTools}
     {!data.revoked && !data.restricted && <>
       {!!group.reported.length && (!!group.unpaid.length || !!group.review.length || stopped) &&
         <p className="break-words text-slate-700"><strong>Awaiting payment verification</strong> · {choices(group.reported).map(itemLabel).join(' / ')}</p>}

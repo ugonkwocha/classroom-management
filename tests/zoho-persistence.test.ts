@@ -1,4 +1,6 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { createRegistration, recordInclude, registrationView, staffDetail } from '@/lib/admission-registration';
+import { registrationQueue } from '@/lib/registration-follow-ups';
 import { POST as placementPost, GET as placementGet, type PlacementPreview } from '@/app/api/portal/admissions/placements/route';
 import { NextRequest } from 'next/server';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -161,8 +163,8 @@ describe.skipIf(process.env.ZOHO_INTEGRATION_TESTS !== '1')('Remembered private 
 
   const queue = (body?: object, auth = login, browser = '') =>
     (body ? queuePost : queueGet)(request(body, auth, browser));
-  const promote = async (shared = true) => {
-    returns(grant); returns(profile); returns(pages());
+  const promote = async (shared = true, results = pages()) => {
+    returns(grant); returns(profile); returns(results);
     const response = await queue({ action: 'activate', confirmed: true, shared }, login, device);
     expect(response.status).toBe(200);
     expect(await stored()).toBeNull();
@@ -174,6 +176,153 @@ describe.skipIf(process.env.ZOHO_INTEGRATION_TESTS !== '1')('Remembered private 
     teammates.push(user.id);
     return { user, token: generateToken(user) };
   };
+
+  async function handoff() {
+    const { group } = await directory();
+    const programId = group.programId;
+    await prisma.programBatchSchedule.updateMany({ where: { programId }, data: { startDate: new Date() } });
+    const second = await prisma.class.create({ data: { programId, batch: 2, slot: 'Noon', courseId: group.courseId,
+      programLevel: 'Basic', schedule: 'Tuesday', capacity: 5, students: [], name: 'Next batch ' + counter } });
+    const email = 'incoming-' + counter + '@example.invalid';
+    const phone = '+234809' + String(7100000 + counter);
+    const price = { priceType: 'FULL_PRICE', amount: 60000 };
+    const registrationId = await prisma.$transaction(tx => createRegistration(tx, {
+      name: 'Amaka Okafor', requestId: randomUUID(), approved: true, phone, email, country: 'NG',
+      whatsapp: { sameAsPhone: true, countryCode: 'NG', number: '', consentFor: phone },
+      learners: [
+        { firstName: 'Chidinma', lastName: 'Okafor', dob: '2016-02-29', selections: [
+          { ...price, offerId: group.id, reported: true }, { ...price, offerId: second.id }] },
+        { firstName: 'Obi', lastName: 'Okafor', selections: [{ ...price, offerId: group.id }] },
+      ],
+    }, owner.id));
+    const read = () => prisma.admissionRegistration.findUniqueOrThrow({ where: { id: registrationId }, include: recordInclude });
+    const row = await read();
+    const support = await colleague('CUSTOMER_SUPPORT');
+    const grantDuty = () => prisma.supportPaymentDuty.create({ data: { userId: support.user.id, grantedById: owner.id } });
+    const bills = [ { ...paid, customer_name: 'Okafor Amaka' },
+      { ...paid, invoice_id: '99124', invoice_number: 'NEW-3', total: 60000, customer_name: 'Amaka Okafor' },
+      { ...paid, invoice_id: '99125', invoice_number: 'NEW-4', total: 60000, customer_name: 'Other Payer' }];
+    await connect();
+    const start = await promote(true, { code: 0, invoices: bills });
+    const lookup = { registrationId, revision: row.revision, action: 'registrationMatches', accessKey: start.access.accessKey };
+    const picks = row.learners.flatMap(l => l.selections.map(s => ({ id: s.id, priceType: s.priceType, priceAmount: s.quotedAmount })));
+    const buy = { ...lookup, action: 'registrationEnrol', caseKey: start.view.rows.find(r => r.number === 'NEW-2').caseKey,
+      selections: picks.slice(0, 2), confirmed: true };
+    return { email, row, group, second, read, support, grantDuty, lookup, buy, bills, picks, invoices: start.view.rows };
+  }
+
+  it('reviews ambiguous matches, activates two batches once, places by enrolment and keeps the sibling unpaid', async () => {
+    const { email, group, read, support, grantDuty, lookup, buy, invoices, picks } = await handoff();
+    const info = await (await queue(lookup, support.token)).json();
+    expect(info.canEnrol).toBe(false);
+    expect(info.invoices.map(i => i.number).sort()).toEqual(['NEW-2', 'NEW-3']);
+    expect(JSON.stringify(info)).not.toMatch(/99123|Other Payer|fictional|NEW-4/);
+    expect((await queue(buy, support.token)).status).toBe(403);
+    await grantDuty();
+    const before = await sharedSnapshot();
+    for (const selections of [[picks[0]], [picks[0], picks[0]], [{ ...picks[0], priceAmount: 120000 }],
+      [picks[0], { ...picks[1], id: 'unrelated' }]]) {
+      expect((await queue({ ...buy, selections }, support.token)).status).toBe(409);
+    }
+    expect((await queue({ ...buy, confirmed: false }, support.token)).status).toBe(409);
+    expect(await sharedSnapshot()).toEqual(before);
+    const results = await Promise.all([queue(buy, support.token), queue(buy)]);
+    expect(results.map(r => r.status).sort()).toEqual([200, 409]);
+    const receipt = await results.find(r => r.ok).json();
+    expect(receipt.reference).toMatch(/^PUR-/);
+    const after = await read();
+    expect(after.guardianId).toBeTruthy();
+    expect(after.revision).toBe(2);
+    const students = await prisma.student.findMany({ where: { familyId: after.familyId } });
+    expect(students).toHaveLength(1);
+    expect(students[0].dateOfBirth.toISOString().slice(0,10)).toBe('2016-02-29');
+    expect((await prisma.guardianWhatsAppPreference.findUniqueOrThrow({ where: { guardianId: after.guardianId } })).consentedAt).toBeTruthy();
+    const payment = await prisma.admissionPayment.findUniqueOrThrow({ where: { purchaseId: receipt.reference }, include: { allocations: true } });
+    expect(payment.allocations).toHaveLength(2);
+    expect(payment.amountConfirmed).toBe(120000);
+    expect(JSON.stringify(payment)).not.toMatch(/NEW-2|99123/);
+    const detail = await staffDetail(prisma, after);
+    expect(detail.items.map(i => i.status)).toEqual(['Awaiting placement','Awaiting placement','Unpaid']);
+    expect(JSON.stringify(await registrationView(prisma, after))).not.toMatch(/NEW-2|99123|caseKey|enrollmentId|PUR-/);
+    expect((await registrationQueue(prisma, { query: email })).rows[0].unpaid).toBe(1);
+    expect(send).not.toHaveBeenCalled();
+    const first = detail.placements[0];
+    const place = (data: object) => placementPost(request({ ...first, ...data }, support.token));
+    const preview = (await (await place({ action: 'inspect' })).json()).preview;
+    const cmd = { action: 'place', classId: group.id, version: preview.version, recipients: preview.recipients,
+      targetVersion: preview.choices.find(c => c.id === group.id).targetVersion };
+    expect((await place(cmd)).status).toBe(200);
+    expect((await place(cmd)).status).toBe(409);
+    expect(send).toHaveBeenCalledTimes(1);
+    const linked = (await (await queue()).json()).view.rows.find(i => i.number === 'NEW-2');
+    expect(linked.placement.learners.map(l => l.batch)).toEqual([1, 2]);
+    expect(invoiceTab(linked, Date.now())).toBe('progress');
+    const remaining = { ...buy, revision: 2, selections: [picks[2]] };
+    expect((await queue(remaining)).status).toBe(409);
+    const later = { ...remaining, caseKey: invoices.find(i => i.number === 'NEW-3').caseKey };
+    expect((await queue(later, support.token)).status).toBe(200);
+    expect((await read()).familyId).toBe(after.familyId);
+    expect(await prisma.student.count({ where: { familyId: after.familyId } })).toBe(2);
+    expect(await prisma.admissionPurchase.count({ where: { familyId: after.familyId } })).toBe(2);
+    expect((await registrationQueue(prisma, { query: email, filter: 'paid' })).rows).toHaveLength(1);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('requires an exact number for a different payer, reuses the returning learner and applies the selected rate', async () => {
+    const { row, read, lookup, buy, invoices, picks } = await handoff();
+    const later = { ...buy, caseKey: invoices.find(i => i.number === 'NEW-4').caseKey, selections: [picks[0]] };
+    expect((await queue(later)).status).toBe(409);
+    expect((await (await queue({ ...lookup, number: 'new-4' })).json()).invoices).toHaveLength(1);
+    expect((await queue({ ...later, number: 'NEW-4' })).status).toBe(200);
+    const early = { priceType: 'REG_SIBLING', label: 'Siblings', amount: 30000, description: 'Test' };
+    await prisma.pricingConfig.create({ data: early });
+    try {
+      const first = await read();
+      const selections = picks.slice(1).map(p => ({ ...p, priceType: early.priceType, priceAmount: early.amount }));
+      const again = { ...buy, caseKey: invoices.find(i => i.number === 'NEW-3').caseKey, selections, revision: first.revision };
+      expect((await queue(again)).status).toBe(200);
+      const saved = await read();
+      expect(saved.learners[0].studentId).toBe(first.learners[0].studentId);
+      expect(saved.familyId).toBe(first.familyId);
+      expect((await registrationView(prisma, saved)).items.map(i => i.amount)).toEqual([60000,30000,30000]);
+      expect(await prisma.student.count({ where: { familyId: saved.familyId } })).toBe(2);
+      expect(row.familyId).toBeNull();
+    } finally { await prisma.pricingConfig.delete({ where: { priceType: early.priceType } }); }
+  });
+
+  it('refuses examples, changed registrations, unavailable classes and withdrawn invoices without partial writes', async () => {
+    const { row, second, buy, lookup, read } = await handoff();
+    const before = await sharedSnapshot();
+    const where = { id: row.id };
+    await prisma.admissionRegistration.update({ where, data: { isExample: true } });
+    expect((await queue(lookup)).status).toBe(409);
+    expect((await queue(buy)).status).toBe(409);
+    await prisma.admissionRegistration.update({ where, data: { isExample: false } });
+    expect((await queue({ ...buy, revision: 99 })).status).toBe(409);
+    await prisma.class.update({ where: { id: second.id }, data: { isArchived: true } });
+    expect((await queue(buy)).status).toBe(409);
+    await prisma.class.update({ where: { id: second.id }, data: { isArchived: false, updatedAt: second.updatedAt } });
+    advance(61000);
+    returns(pages(false));
+    expect((await queue(buy)).status).toBe(409);
+    expect((await read()).familyId).toBeNull();
+    expect(await sharedSnapshot()).toEqual(before);
+  });
+
+  it('hides registration suggestions in private mode and rejects stale shared screens and revoked duties', async () => {
+    const { buy, lookup, support, grantDuty } = await handoff();
+    await grantDuty();
+    expect((await (await queue(lookup, support.token)).json()).canEnrol).toBe(true);
+    await prisma.supportPaymentDuty.delete({ where: { userId: support.user.id } });
+    expect((await queue(buy, support.token)).status).toBe(403);
+    expect((await queue({ action: 'visibility', accessKey: lookup.accessKey, shared: false, confirmed: true })).status).toBe(200);
+    expect((await queue(lookup, support.token)).status).toBe(403);
+    expect((await queue(buy)).status).toBe(403);
+    const accessKey = (await connection()).accessKey;
+    expect((await queue({ ...lookup, accessKey }, support.token)).status).toBe(403);
+    expect((await queue({ ...lookup, accessKey })).status).toBe(200);
+    expect((await queue({ ...buy, accessKey }, (await colleague('SUPERVISOR')).token)).status).toBe(403);
+  });
 
   it('transfers only the remembered business and shares enrolment progress without sharing credentials or practice', async () => {
     const { enrol, place } = await directory();

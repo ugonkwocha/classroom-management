@@ -29,6 +29,13 @@ function score(name: string, email: string, phones: string[], payer: string[], h
   return common.length >= 2 || (common.length && (partial || payer.length === 1 && payer[0].length >= 4)) ? 1 : 0;
 }
 
+export function registrationScore(contact: { guardianName: string; email: string; phone: string; country: string },
+  payer: string, hint?: InvoiceHint) {
+  const rank = score(contact.guardianName, contact.email, phoneVariants(contact.phone, contact.country),
+    payer === 'No customer name' ? [] : words(payer), hint);
+  return { rank, reason: reasons[rank] };
+}
+
 export function validateSource(source: RegistrationRef) {
   for (const id of [source?.formId, source?.submissionId]) {
     check(typeof id === 'string' && /^[1-9]\d{0,29}$/.test(id), 'Select a valid WordPress submission.');

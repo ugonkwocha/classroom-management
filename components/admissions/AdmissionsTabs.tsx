@@ -79,7 +79,7 @@ export default function AdmissionsTabs({ children, trials }: { children: React.R
       status.configured ? <UnavailableConnection resetKey={status.resetKey} refreshAccess={mutate} /> :
         <ZohoTest refreshAccess={mutate} />)}
     {view === 'paid' && <PaidInvoices />}
-    {view === 'registrations' && <Registrations key={user.id} userId={user.id} admin={admin} />}
+    {view === 'registrations' && <Registrations key={user.id} userId={user.id} admin={admin} access={access || undefined} />}
     {view === 'families' && children}
     {register && admin && <Register unified={trials} viewMode={view === 'waitlist' ? 'WAITLIST' : 'ALL'} />}
     {register && !admin && <>

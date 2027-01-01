@@ -42,6 +42,7 @@ export type RegistrationView = {
 
 export type StaffRegistration = RegistrationView & import('./registration-follow-up-types').StaffReminders & {
   isExample: boolean;
+  placements: { selectionId: string; enrollmentId: string; familyId: string }[];
   email: string;
   phone: string;
   lastSentAt: string | null;
@@ -62,3 +63,17 @@ export function registrationTimeLabel(time: string) {
   const normalise = (part: string) => part.trim().toLowerCase().replace(/\s+/g, ' ');
   return parts.length === 2 && normalise(parts[0]) === normalise(parts[1]) ? parts[0].trim() : time;
 }
+
+export type RegistrationInvoice = {
+  caseKey: string; number: string; payer: string; paymentDate: string | null; total: number; reason: string;
+};
+export type RegistrationMatches = {
+  invoices: RegistrationInvoice[];
+  prices: RegistrationOptions['prices'];
+  canEnrol: boolean;
+  notice?: string;
+};
+export type RegistrationPayment = {
+  registrationId: string; revision: number; caseKey: string; confirmed: boolean; number?: string;
+  selections: { id: string; priceType: string; priceAmount: number }[];
+};

@@ -109,7 +109,9 @@ export default function PrivateAdmissions({ access, rows, now, busy, remembered,
       <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-4">
         <Payment row={payment} />
       </div>
-      {!selection.examples ? payment.placement?.completedAt ? <PlacementSummary refresh={onChanged} row={payment} support={access?.support} /> :
+      {!selection.examples ? payment.placement && (payment.placement.completedAt || payment.enrolment?.seats.some(s => s.programId)) ?
+        <PlacementSummary refresh={onChanged} row={payment} support={access?.support} /> :
+        payment.enrolment?.seats.some(s => s.programId) ? <p role="alert">Check this purchase in Enrollments before placing a child.</p> :
         <CmsEnrolment access={access} key={payment.caseKey} row={payment} suggestions={suggestions[payment.caseKey]} refresh={() => refresh(payment.caseKey)} cms={cms} busy={busy} remembered={remembered} /> : <>
       <div className="rounded-xl bg-blue-50 px-4 py-3 text-sm leading-relaxed text-blue-950">
         <p>Only the payment above is real. Families, placements, WhatsApp replies and emails are simulated.</p>

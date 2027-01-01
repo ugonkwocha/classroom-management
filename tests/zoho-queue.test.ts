@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PrivatePayment } from '@/lib/zoho-admissions';
-import { emptyFilters, invoiceMatches, invoiceTab } from '@/lib/zoho-queue';
+import { batchSummary, emptyFilters, invoiceMatches, invoiceTab } from '@/lib/zoho-queue';
 
 const row: PrivatePayment = { id: '12', number: 'TEST-12', payer: 'Demo Payer', caseKey: 'key',
   currency: 'NGN', total: 60000, paymentDate: '2026-11-27', records: [] };
@@ -11,6 +11,18 @@ const placement = { guardian: 'Guardian Test', programme: 'Weekend Club', batch:
 const complete = { ...row, placement: { ...placement, learners: [first, { ...second, group: 'Scratch' }], completedAt } };
 
 describe('Paid invoice tabs', () => {
+  it('keeps each batch paired with its programme when filtering a registration payment', () => {
+    const mixed = { ...placement, learners: [
+      { ...first, programme: 'Weekend Club', batch: 2 },
+      { ...first, programme: 'Camp', batch: 1 },
+      { ...second, programme: 'Camp', batch: 1 },
+    ] };
+    expect(batchSummary(mixed)).toBe('Weekend Club · Batch 2 / Camp · Batch 1');
+    const invoice = { ...row, placement: mixed };
+    expect(invoiceMatches(invoice, { ...emptyFilters, programme: 'Camp', batch: '2' })).toBe(false);
+    expect(invoiceMatches(invoice, { ...emptyFilters, programme: 'Camp', batch: '1', search: 'camp tola' })).toBe(true);
+  });
+
   it('ignores simulated placements and keeps enrolled siblings in progress until the last placement', () => {
     const now = Date.parse(completedAt);
     expect(invoiceTab(row, now)).toBe('attention');

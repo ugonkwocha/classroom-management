@@ -50,7 +50,7 @@ export async function registrationOffers(tx: Tx, ids?: string[]): Promise<Regist
 }
 
 // An exact email can suggest a household to staff. It never creates a family link.
-async function directoryContact(tx: Tx, email: string) {
+export async function directoryContact(tx: Tx, email: string) {
   const rows = await tx.parentGuardian.findMany({
     where: { OR: [{ emailNormalized: email }, { email: { equals: email, mode: 'insensitive' } }] },
     take: 2,
@@ -200,7 +200,7 @@ export async function registrationViews(tx: Tx, rows: RegistrationSource[]): Pro
         programId: { in: [...new Set(selections.map(i => i.programId))] } },
       select: { id: true, studentId: true, student: { select: { familyId: true } },
         programId: true, batchNumber: true, originalBatchNumber: true,
-        paymentStatus: true, status: true, requestedCourseId: true, class: { select: { courseId: true } } },
+        paymentStatus: true, status: true, priceAmount: true, priceType: true, requestedCourseId: true, class: { select: { courseId: true } } },
     }),
   ]);
   const byOffer = new Map(offers.map(o => [o.id, o]));
@@ -228,8 +228,11 @@ export async function registrationViews(tx: Tx, rows: RegistrationSource[]): Pro
           status = e.status === 'COMPLETED' ? 'Completed' : e.status === 'ASSIGNED' ? 'Placed' : 'Awaiting placement';
         }
       }
+      const paid = ['Awaiting placement','Placed','Completed'].includes(status) && e?.priceAmount;
+      const rate = paid && prices.find(p => p.priceType === e.priceType && p.amount === e.priceAmount);
       return { id: s.id, learner: l.firstName + ' ' + l.lastName, programme: s.programName, batch: s.batch,
-        course: s.courseName, time: s.preferredTime, amount: s.quotedAmount, price: s.priceLabel, status,
+        course: s.courseName, time: s.preferredTime, amount: paid ? e.priceAmount : s.quotedAmount,
+        price: paid ? rate?.label || 'Confirmed fee' : s.priceLabel, status,
         alternatives: status === 'Unpaid' ? eligible.filter(o => o.courseId !== s.courseId || o.time !== s.preferredTime) : [] };
     }));
     return { id: row.id, name: row.guardianName, revision: row.revision, linked: !!row.guardianId, items };
@@ -241,6 +244,8 @@ export async function staffDetail(tx: Tx, row: Registration) {
   const held = !row.revokedAt && !!row.guardianId && (!guardian?.userId || !await canReadRegistration(tx, row, guardian.userId));
   return {
     ...await registrationView(tx, row), held, email: row.email, phone: row.phone, revoked: !!row.revokedAt, isExample: row.isExample,
+    placements: row.familyId && !row.isExample && !row.revokedAt ? row.learners.flatMap(l =>
+      l.selections.filter(s => s.enrollmentId).map(s => ({ selectionId: s.id, enrollmentId: s.enrollmentId, familyId: row.familyId }))) : [],
     verifiedAt: row.verifiedAt, lastSentAt: row.lastSentAt, createdAt: row.createdAt,
     history: await tx.accessEvent.findMany({ where: { targetId: row.id }, orderBy: { createdAt: 'desc' },
       take: 12, select: { action: true, createdAt: true } }),

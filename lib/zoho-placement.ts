@@ -73,15 +73,18 @@ export async function invoiceView(view: TrialView | ConfirmationView | null) {
     let guardian = '', programme = '';
     for (const seat of draft.seats) {
       const e = byId.get(seat.enrollmentId);
-      if (!e || e.studentId !== seat.studentId || e.programId !== draft.programId || (e.originalBatchNumber ?? e.batchNumber) !== draft.batch ||
+      const batch = seat.batch ?? draft.batch;
+      if (!e || e.studentId !== seat.studentId || e.programId !== (seat.programId ?? draft.programId) || (e.originalBatchNumber ?? e.batchNumber) !== batch ||
           e.student.familyId !== draft.familyId || !e.student.family || e.student.family.isArchived || e.status === 'DROPPED') return;
       const primary = e.student.family.guardians;
       if (primary.length !== 1 || primary[0].id !== draft.guardianId) return;
       guardian = nameOf(primary[0]);
-      programme = e.program.name + ' · ' + e.program.year;
+      const title = e.program.name + ' · ' + e.program.year;
+      programme ||= title;
       const name = nameOf(e.student);
+      const origin = seat.programId ? { programme: title, batch } : {};
       if (!e.class || e.status === 'WAITLIST') {
-        learners.push({ name });
+        learners.push({ name, ...origin });
         continue;
       }
       const mail = (messages.get(e.id) ?? []).filter(log => !e.placementChangedAt || log.createdAt >= e.placementChangedAt);
@@ -89,7 +92,7 @@ export async function invoiceView(view: TrialView | ConfirmationView | null) {
       // assignment message, never the most recent resend or invoice lookup.
       const time = placements.get(e.id) ?? oldestNotice.get(e.id);
       dates.push(time?.getTime() ?? (seat.classId === e.classId ? Date.parse(draft.savedAt) : e.updatedAt.getTime()));
-      learners.push({ name, active: e.status === 'ASSIGNED', group: (draft.batch !== e.batchNumber ? 'Batch ' + e.batchNumber + ' · ' : '') + e.class.name, course: e.class.course?.name, schedule: e.class.schedule, ...assignmentEmail(mail) });
+      learners.push({ name, ...origin, active: e.status === 'ASSIGNED', group: (batch !== e.batchNumber ? 'Batch ' + e.batchNumber + ' · ' : '') + e.class.name, course: e.class.course?.name, schedule: e.class.schedule, ...assignmentEmail(mail) });
     }
     const purchases = new Set(draft.seats.map(s => byId.get(s.enrollmentId).paymentRecords[0]?.admissionPayment?.purchaseId));
     return { guardian, programme, batch: draft.batch, learners,

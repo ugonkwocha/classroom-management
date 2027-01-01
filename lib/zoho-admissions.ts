@@ -14,7 +14,8 @@ export type PrivateEnrolment = {
   version: string; savedAt: string; familyId: string; guardianId: string;
   programId: string; batch: number;
   // No enrollmentId means an older simulation. It cannot place or email.
-  seats: { enrollmentId?: string; studentId: string; courseId: string; classId: string | null }[];
+  // Older invoices have one batch. A registration may cover several.
+  seats: { enrollmentId?: string; studentId: string; courseId: string; classId: string | null; batch?: number; programId?: string }[];
 };
 export type RegistrationRef = { formId: string; submissionId: string };
 export type RegistrationMatch = RegistrationRef & {
@@ -69,7 +70,7 @@ export type CmsResult = {
 export type InvoicePlacement = {
   purchaseId?: string;
   guardian: string; programme: string; batch: number;
-  learners: { name: string; active?: boolean; group?: string; course?: string; schedule?: string; email?: string; emailIssue?: boolean }[];
+  learners: { name: string; programme?: string; batch?: number; active?: boolean; group?: string; course?: string; schedule?: string; email?: string; emailIssue?: boolean }[];
   completedAt?: string;
 };
 export type PrivatePayment = {

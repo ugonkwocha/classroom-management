@@ -1,6 +1,15 @@
 # Admissions 2E · Registration and family access
 
-**2E.2A covers registration records and access. 2E.2B adds shared follow-ups on staging.** Later sections describe the agreed roadmap. Production and the current WordPress registration and thank-you pages stay unchanged.
+**Staging includes registrations, shared follow-ups and paid invoice review.** Later sections describe the agreed roadmap. Production and the current WordPress registration and thank-you pages stay unchanged.
+
+## Try 2E.2D on staging
+
+1. Open [Admissions → Registrations](https://staging.9jacodekids.com/admissions?view=registrations). Choose **New registration** with a fictional family and an inbox you control, or use an existing test family. Records marked **Example family** are for follow-up practice only.
+2. After Admin checks the bank record, look for the paid invoice from the connected test business. The payment can arrive before or after registration. A parent's WhatsApp message can pause reminders while Admin checks. It does not confirm payment.
+3. Open the registration. Under **Next action**, compare the proposed payer, invoice number, date and amount with the parent's proof. If someone else paid, choose **Find a paid invoice by number** and enter its exact number. This searches unused invoices already in **Paid invoices**. The connection owner can look up earlier payments there.
+4. Choose **Review invoice and enrol**. Select only the children and batches paid for, check the price for each and confirm the proof. The sum must match the whole-naira invoice total. Ask Admin to review discrepancies. All Support officers can review shared invoices. Designated Support, Admin and Super-admin can enrol. In private mode only the connection owner can use invoices.
+5. Choose **Confirm and enrol** once. The CMS links a single purchase to the selected enrolments and ends private registration sessions. Remaining unpaid classes keep their follow-up status. For a later payment reopen the same registration. A payment used elsewhere cannot be reused.
+6. Choose **Place in class**. Check the class and recipients before confirming. **Placement sends real class emails on staging.** Enrolment alone sends none. Check progress in **Paid invoices** until the last child is placed.
 
 ## Try 2E.2B on staging
 
@@ -29,7 +38,7 @@ Use a fictional family and an inbox you control. Registrations are visible to Ad
 
 **Optional Admin check.** For a new prospect who now has a confirmed CMS purchase, use **Link confirmed purchase** with its internal PUR reference. All the allocations must match. The action ends registration-only access and uses the approved family portal relationship. It does not create a payment or send a class email. Check that an unpaid sibling is still unpaid. Existing enrolled learners continue to get class details through the regular placement workflow.
 
-These stages use available group classes and current CMS rates as reviewed estimates. Automatic pricing, eligibility and capacity rules (2E.2C) and cross-batch invoice matching (2E.2D) come next. The custom public WordPress form follows those stages. Keep using the existing live intake until the pilot.
+These stages use available group classes and current CMS rates as reviewed estimates. Automatic pricing, eligibility and capacity rules (2E.2C) remain separate work. Keep using the current live intake until the custom public WordPress form pilot.
 
 ## What a parent can do
 
@@ -73,7 +82,7 @@ Access follows each child's selection for a particular programme and batch. One 
 ## Existing code and later stages
 
 - The [parent access request](../app/api/parent-access/request/route.ts) and [parent dashboard](../lib/parent-dashboard.ts) depend on approved guardian links. Add a separate registration access check for prospective families. Preserve [household safeguards](HOUSEHOLD_RECOVERY.md).
-- The [Zoho enrolment workflow](../lib/zoho-cms-admissions.ts) currently selects one programme and batch. Preserve [payment allocation accounting](../prisma/schema.prisma) when extending it across batches. An invoice can cover several selections, and a registration can be covered by multiple invoices.
+- The [registration invoice workflow](../lib/registration-invoices.ts) supports several batches in one payment and separate payments against one registration. The [invoice-first entry form](../lib/zoho-cms-admissions.ts) still selects one programme and batch at a time. Both paths share the same payment allocation and duplicate checks.
 - **2E.3** builds the custom CMS registration form for new and returning parents, including those who already paid.
 - **2E.4** embeds the form on WordPress, extends [paid contact sync](../lib/fluent-crm-sync.ts) to registration contacts and sends one personalised Next Steps email with the family total or payment review message. Keep child data in the CMS. Preserve consent choices and existing marketing opt-outs. Keep the staff alert and prevent duplicate emails during the transition.
 - **2E.5** checks the complete journey, including existing programme thank-you pages, advertising attribution and one Meta Lead per eligible registration. Test refreshes, retries, sibling selections and edits.
